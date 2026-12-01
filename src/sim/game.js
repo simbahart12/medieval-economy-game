@@ -1,0 +1,372 @@
+// The game: setup, the daily turn, and every action the player can take.
+// The UI only calls functions in this file and reads the state object.
+// The state is plain JSON, which is also the save file format.
+import { TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES } from './data.js';
+import { rngNext } from './rng.js';
+import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
+import { housing, updateRadius, canPlaceBuilding, validPlots } from './town.js';
+import { addCoin, getCoin, freeSpace, workerSlots, laborPool, storageUsed, storageCap } from './accounts.js';
+import { canPlaceItem, itemSize, interiorStats } from './interior.js';
+import {
+  createBusiness, runProduction, autoBuyInputs, sellOutputs, canHire,
+  npcPrepare, npcWeeklyReview, laborCapacity, planLabor,
+} from './business.js';
+import {
+  addBuilding, postOrder, acceptOrder, builderProjects, builderAutoBuy, runBuilder,
+  expireOrders, addLog, activeOrders, getBuilding, orderPayment,
+} from './construction.js';
+
+export const SAVE_VERSION = 1;
+
+const START_LAYOUT = [
+  { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
+  { trade: 'woodworker', type: 'workshop', x: 11, y: 11 },
+  { trade: 'miner', type: 'quarry', x: 17, y: 13 },
+  { trade: 'stoneworker', type: 'workshop', x: 16, y: 14 },
+  { trade: 'builder', type: 'workshop', x: 13, y: 16 },
+];
+const START_HOMES = [{ x: 13, y: 10 }, { x: 14, y: 11 }, { x: 10, y: 10 }, { x: 17, y: 17 }];
+
+export function newGame({ trade, seed = Date.now() % 1e9 }) {
+  if (!TRADES[trade]) throw new Error(`Unknown role ${trade}`);
+  const state = {
+    version: SAVE_VERSION,
+    seed,
+    rngSeed: seed | 0,
+    day: 1,
+    nextId: 1,
+    player: { coin: CONFIG.startCoin, trade, debtDays: 0, gameOver: null, seasonStartWorth: 0 },
+    market: createMarket(),
+    town: { radius: CONFIG.startRadius, population: CONFIG.startPopulation, lastWorkshopOrder: 0 },
+    buildings: [],
+    businesses: [],
+    orders: [],
+    log: [],
+    stats: { built: 0, builtAtSeasonStart: 0 },
+  };
+  addBuilding(state, 'market', 13, 13);
+  for (const s of START_LAYOUT) {
+    const b = addBuilding(state, s.type, s.x, s.y);
+    createBusiness(state, { trade: s.trade, owner: s.trade === trade ? 'player' : 'npc', building: b });
+  }
+  for (const h of START_HOMES) addBuilding(state, 'cottage', h.x, h.y);
+  postOrder(state, { type: 'cottage', client: 'town', note: 'A family wants a home' });
+  state.player.seasonStartWorth = netWorth(state);
+  addLog(state, `You run the ${TRADES[trade].site.toLowerCase()}. ${TRADES[trade].blurb}`, 'good');
+  return state;
+}
+
+export function playerBusinesses(state) {
+  return state.businesses.filter((b) => b.owner === 'player');
+}
+
+export function getBusiness(state, id) {
+  return state.businesses.find((b) => b.id === id) || null;
+}
+
+export function netWorth(state) {
+  let n = state.player.coin;
+  for (const b of playerBusinesses(state)) {
+    for (const [g, q] of Object.entries(b.stock)) n += q * sellPrice(state, g, b);
+  }
+  return Math.round(n);
+}
+
+export function dateInfo(state) {
+  const d = state.day - 1;
+  const seasonIdx = Math.floor(d / CONFIG.daysPerSeason);
+  return {
+    day: state.day,
+    season: CONFIG.seasons[seasonIdx % CONFIG.seasons.length],
+    year: Math.floor(seasonIdx / CONFIG.seasons.length) + 1,
+    dayOfSeason: (d % CONFIG.daysPerSeason) + 1,
+    weekday: (d % CONFIG.daysPerWeek) + 1,
+    daysToWages: CONFIG.daysPerWeek - (d % CONFIG.daysPerWeek),
+  };
+}
+
+// ---------- The daily turn ----------
+
+export function endDay(state) {
+  if (state.player.gameOver) return state;
+  const businesses = [...state.businesses];
+  for (const b of businesses) {
+    b.report = { made: {}, used: {}, note: '' };
+  }
+
+  // 1. NPC owners plan: staff, buy inputs, take building orders.
+  for (const b of businesses) {
+    if (b.owner !== 'npc') continue;
+    npcPrepare(state, b);
+    if (TRADES[b.trade].kind === 'build') npcTakeOrders(state, b);
+  }
+  // 2. Player auto-buying, if switched on.
+  for (const b of businesses) {
+    if (b.owner !== 'player' || !b.autoBuy) continue;
+    if (TRADES[b.trade].kind === 'craft') autoBuyInputs(state, b);
+    if (TRADES[b.trade].kind === 'build') builderAutoBuy(state, b);
+  }
+  // 3. Work happens.
+  for (const b of businesses) {
+    if (TRADES[b.trade].kind === 'build') runBuilder(state, b);
+    else runProduction(state, b);
+  }
+  // 4. Selling.
+  for (const b of businesses) {
+    if (b.owner === 'npc' || b.autoSell) sellOutputs(state, b);
+  }
+  // 5. The town lives: households use goods, settlers arrive, new orders appear.
+  runTown(state);
+  // 6. Wages build up daily and fall due at week end.
+  for (const b of businesses) b.wagesOwed += b.workers * CONFIG.wagePerDay;
+  if (state.day % CONFIG.daysPerWeek === 0) {
+    for (const b of businesses) {
+      if (b.wagesOwed) addCoin(state, b, -b.wagesOwed, 'Wages');
+      b.wagesOwed = 0;
+      if (b.owner === 'npc') npcWeeklyReview(state, b);
+      b.weekNet = 0;
+    }
+  }
+  // 7. Prices move.
+  updatePrices(state);
+
+  // 8. Wrap up the day.
+  for (const b of businesses) {
+    b.ledger.last = b.ledger.current;
+    b.ledger.current = [];
+    b.lastReport = b.report;
+  }
+  if (state.player.coin < 0) {
+    state.player.debtDays++;
+    if (state.player.debtDays === 1) addLog(state, 'You are in debt. Clear it within a season or you go bankrupt.', 'bad');
+    if (state.player.debtDays >= CONFIG.bankruptDays) {
+      state.player.gameOver = 'bankrupt';
+      addLog(state, 'Bankrupt: your debts went unpaid for a whole season.', 'bad');
+    }
+  } else state.player.debtDays = 0;
+
+  if (state.day % CONFIG.daysPerSeason === 0) seasonReport(state);
+  state.day++;
+  return state;
+}
+
+function npcTakeOrders(state, b) {
+  const max = 1 + Math.floor(b.workers / 3);
+  for (const o of state.orders) {
+    if (builderProjects(state, b).length >= max) break;
+    if (o.status === 'open') acceptOrder(state, o.id, b);
+  }
+  builderAutoBuy(state, b);
+}
+
+function runTown(state) {
+  const town = state.town;
+  for (const [g, per10] of Object.entries(CONFIG.townUsePer10Pop)) {
+    marketConsume(state, g, Math.round((town.population / 10) * per10));
+  }
+  const free = housing(state) - town.population;
+  if (free > 0 && rngNext(state) < CONFIG.popGrowthChance) {
+    town.population++;
+    if (updateRadius(state)) addLog(state, `The town has grown to ${town.population} people. New land opens up around the edge.`, 'good');
+  }
+  expireOrders(state);
+  let pendingHomes = 0;
+  for (const o of activeOrders(state)) pendingHomes += BUILDING_TYPES[o.type].housing || 0;
+  if (free + pendingHomes < 4) {
+    const big = town.population >= CONFIG.townhouseMinPop && rngNext(state) < CONFIG.townhouseChance;
+    postOrder(state, { type: big ? 'townhouse' : 'cottage', client: 'town', note: big ? 'A merchant family wants a townhouse' : 'A family wants a home' });
+    addLog(state, `New order on the notice board: a ${big ? 'stone townhouse' : 'timber cottage'}.`);
+  }
+  const openWorkshop = activeOrders(state).some((o) => o.type === 'workshop' && o.client === 'town');
+  if (town.population >= CONFIG.workshopOrderMinPop && !openWorkshop && state.day - town.lastWorkshopOrder >= CONFIG.workshopOrderEvery) {
+    town.lastWorkshopOrder = state.day;
+    postOrder(state, { type: 'workshop', client: 'town', note: 'A new trader wants a workshop' });
+    addLog(state, 'New order on the notice board: a workshop for a new trader.');
+  }
+}
+
+function seasonReport(state) {
+  const worth = netWorth(state);
+  const built = state.stats.built - state.stats.builtAtSeasonStart;
+  const change = worth - state.player.seasonStartWorth;
+  addLog(state, `Season over. The town raised ${built} new building${built === 1 ? '' : 's'} and now has ${state.town.population} people. Your net worth went ${change >= 0 ? 'up' : 'down'} ${Math.abs(change)} coin.`, 'season');
+  state.stats.builtAtSeasonStart = state.stats.built;
+  state.player.seasonStartWorth = worth;
+}
+
+// ---------- Player actions ----------
+// Each returns { ok, reason? } so the UI can show why something failed.
+
+function ownBiz(state, bizId) {
+  const b = getBusiness(state, bizId);
+  return b && b.owner === 'player' ? b : null;
+}
+
+export function hire(state, bizId) {
+  const b = ownBiz(state, bizId);
+  if (!b) return { ok: false, reason: 'Not your business' };
+  const c = canHire(state, b);
+  if (!c.ok) return c;
+  b.workers++;
+  return { ok: true };
+}
+
+export function fire(state, bizId) {
+  const b = ownBiz(state, bizId);
+  if (!b || b.workers <= 0) return { ok: false, reason: 'Nobody to let go' };
+  b.workers--;
+  return { ok: true };
+}
+
+export function changePlan(state, bizId, recipe, delta) {
+  const b = ownBiz(state, bizId);
+  if (!b || !(TRADES[b.trade].recipes || []).includes(recipe)) return { ok: false, reason: 'Cannot make that here' };
+  const next = Math.max(0, (b.plan[recipe] || 0) + delta);
+  if (delta > 0 && planLabor(b) + RECIPES[recipe].labor * delta > laborCapacity(b)) {
+    return { ok: false, reason: 'Not enough workers for more. Hire someone or make less of something else.' };
+  }
+  b.plan[recipe] = next;
+  return { ok: true };
+}
+
+export function setFlag(state, bizId, flag, value) {
+  const b = ownBiz(state, bizId);
+  if (!b || !['autoBuy', 'autoSell'].includes(flag)) return { ok: false };
+  b[flag] = !!value;
+  return { ok: true };
+}
+
+export function buy(state, bizId, good, qty) {
+  const b = ownBiz(state, bizId);
+  if (!b) return { ok: false, reason: 'Not your business' };
+  const m = state.market.goods[good];
+  if (m.stock < 1) return { ok: false, reason: `The market has no ${GOODS[good].short.toLowerCase()} left` };
+  if (freeSpace(b) < 1) return { ok: false, reason: 'Your storage is full' };
+  if (getCoin(state, b) < m.price) return { ok: false, reason: 'Not enough coin' };
+  const n = marketBuy(state, b, good, qty);
+  return { ok: n > 0, count: n };
+}
+
+export function sell(state, bizId, good, qty) {
+  const b = ownBiz(state, bizId);
+  if (!b) return { ok: false, reason: 'Not your business' };
+  const n = marketSell(state, b, good, qty);
+  return n > 0 ? { ok: true, count: n } : { ok: false, reason: 'Nothing to sell' };
+}
+
+export function playerAcceptOrder(state, orderId, bizId, x = null, y = null) {
+  const b = ownBiz(state, bizId);
+  if (!b) return { ok: false, reason: 'Not your business' };
+  return acceptOrder(state, orderId, b, x, y);
+}
+
+// ---------- Owning more buildings ----------
+
+export function ownershipStatus(state) {
+  const owned = playerBusinesses(state).length;
+  const pending = state.orders.filter((o) => o.client === 'player' && o.type === 'workshop' && ['open', 'accepted', 'building'].includes(o.status)).length;
+  const count = owned + pending;
+  const need = CONFIG.ownershipUnlocks[count - 1];
+  const worth = netWorth(state);
+  return { count, need: need ?? null, worth, unlocked: need != null && worth >= need };
+}
+
+export function commissionWorkshop(state, trade, x, y) {
+  if (!TRADES[trade]) return { ok: false, reason: 'Unknown trade' };
+  const s = ownershipStatus(state);
+  if (!s.unlocked) return { ok: false, reason: s.need == null ? 'You own as many buildings as this build allows' : `Reach ${s.need} net worth first` };
+  const check = canPlaceBuilding(state, 'workshop', x, y);
+  if (!check.ok) return check;
+  const order = postOrder(state, { type: 'workshop', client: 'player', newTrade: trade, plot: { x, y }, note: `Your new ${TRADES[trade].site.toLowerCase()}` });
+  addLog(state, `You ordered a workshop for a new ${TRADES[trade].site.toLowerCase()}. The builder will charge ${order.payment} coin when it is done.`);
+  return { ok: true, order };
+}
+
+// ---------- Interiors ----------
+
+function itemCostPlan(state, b, type) {
+  const cost = INTERIOR_ITEMS[type].cost;
+  const fromStock = {};
+  const toBuy = {};
+  let coin = 0;
+  for (const [g, q] of Object.entries(cost)) {
+    const have = Math.min(b.stock[g] || 0, q);
+    fromStock[g] = have;
+    if (q > have) {
+      toBuy[g] = q - have;
+      coin += (q - have) * buyPrice(state, g);
+    }
+  }
+  return { fromStock, toBuy, coin: Math.round(coin * 10) / 10 };
+}
+
+export function interiorItemQuote(state, bizId, type) {
+  const b = getBusiness(state, bizId);
+  return itemCostPlan(state, b, type);
+}
+
+export function placeInteriorItem(state, bizId, type, x, y, rot = 0) {
+  const b = ownBiz(state, bizId);
+  if (!b) return { ok: false, reason: 'Not your building' };
+  if (!INTERIOR_ITEMS[type]) return { ok: false, reason: 'Unknown item' };
+  if (!canPlaceItem(b.interior, type, x, y, rot)) return { ok: false, reason: 'Does not fit there' };
+  const plan = itemCostPlan(state, b, type);
+  for (const [g, q] of Object.entries(plan.toBuy)) {
+    if (state.market.goods[g].stock < q) return { ok: false, reason: `The market is short of ${GOODS[g].short.toLowerCase()}` };
+  }
+  if (plan.coin > getCoin(state, b)) return { ok: false, reason: `Needs ${plan.coin} coin for materials` };
+  for (const [g, q] of Object.entries(plan.fromStock)) b.stock[g] -= q;
+  for (const [g, q] of Object.entries(plan.toBuy)) {
+    const m = state.market.goods[g];
+    m.stock -= q;
+    m.bought += q;
+    addCoin(state, b, -q * m.price, 'Furnishing');
+  }
+  b.interior.items.push({ id: state.nextId++, type, x, y, rot });
+  return { ok: true };
+}
+
+export function removeInteriorItem(state, bizId, itemId) {
+  const b = ownBiz(state, bizId);
+  if (!b) return { ok: false, reason: 'Not your building' };
+  const it = b.interior.items.find((i) => i.id === itemId);
+  if (!it) return { ok: false, reason: 'Nothing there' };
+  const d = INTERIOR_ITEMS[it.type];
+  const stats = interiorStats(b);
+  if (d.slots && stats.slots - d.slots < b.workers) return { ok: false, reason: 'Your workers use this station. Let someone go first.' };
+  if (d.storage && TRADES[b.trade].baseStorage + stats.storage - d.storage < storageUsed(b)) return { ok: false, reason: 'Your stock would not fit without it' };
+  b.interior.items = b.interior.items.filter((i) => i.id !== itemId);
+  // Materials come back to your stock.
+  for (const [g, q] of Object.entries(d.cost)) b.stock[g] = (b.stock[g] || 0) + q;
+  return { ok: true };
+}
+
+export function moveInteriorItem(state, bizId, itemId, x, y, rot) {
+  const b = ownBiz(state, bizId);
+  if (!b) return { ok: false, reason: 'Not your building' };
+  const it = b.interior.items.find((i) => i.id === itemId);
+  if (!it) return { ok: false, reason: 'Nothing there' };
+  if (!canPlaceItem(b.interior, it.type, x, y, rot, it.id)) return { ok: false, reason: 'Does not fit there' };
+  Object.assign(it, { x, y, rot });
+  return { ok: true };
+}
+
+// ---------- Saving ----------
+
+export function saveToJson(state) {
+  return JSON.stringify(state);
+}
+
+export function loadFromJson(json) {
+  const s = JSON.parse(json);
+  if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
+  return s;
+}
+
+// Re-exported so the UI needs only this module.
+export {
+  TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, orderPayment,
+  housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
+  canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
+  sellPrice, buyPrice,
+};

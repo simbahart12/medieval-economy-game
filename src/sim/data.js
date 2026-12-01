@@ -1,0 +1,129 @@
+// All game content and tuning numbers live here as plain data.
+// Nothing in this file knows about drawing, so it can be copied to Godot
+// (as a JSON or GDScript dictionary) without changes.
+
+export const GOODS = {
+  stone: { name: 'Raw stone', short: 'Stone', base: 3, target: 60 },
+  log: { name: 'Logs', short: 'Logs', base: 4, target: 60 },
+  block: { name: 'Cut stone blocks', short: 'Blocks', base: 10, target: 40 },
+  plank: { name: 'Planks', short: 'Planks', base: 5, target: 80 },
+  beam: { name: 'Beams', short: 'Beams', base: 12, target: 30 },
+  door: { name: 'Doors and shutters', short: 'Doors', base: 25, target: 10 },
+};
+export const GOOD_ORDER = ['stone', 'log', 'block', 'plank', 'beam', 'door'];
+
+// labor = worker-labor points one batch takes.
+export const RECIPES = {
+  block: { name: 'Cut stone block', inputs: { stone: 2 }, outputs: { block: 1 }, labor: 1 },
+  plank: { name: 'Planks (2)', inputs: { log: 1 }, outputs: { plank: 2 }, labor: 2 },
+  beam: { name: 'Beam', inputs: { log: 2 }, outputs: { beam: 1 }, labor: 2 },
+  door: { name: 'Door or shutter', inputs: { plank: 4 }, outputs: { door: 1 }, labor: 2 },
+};
+
+// The five playable roles of the first slice.
+// kind: extract (makes goods from land), craft (turns goods into goods), build (fills building orders).
+export const TRADES = {
+  miner: {
+    name: 'Miner', site: 'Quarry', kind: 'extract', yieldPerWorker: { stone: 3 },
+    outputs: ['stone'], startWorkers: 3, baseStorage: 30, stationName: 'Quarry winch',
+    blurb: 'Dig raw stone from the quarry pit and sell it. Stone only for now.',
+  },
+  lumber: {
+    name: 'Lumber camp', site: 'Lumber camp', kind: 'extract', yieldPerWorker: { log: 3 },
+    outputs: ['log'], startWorkers: 3, baseStorage: 30, stationName: 'Chopping block',
+    blurb: 'Fell trees and sell logs to the woodworkers.',
+  },
+  stoneworker: {
+    name: 'Stoneworker', site: 'Mason yard', kind: 'craft', recipes: ['block'], laborPerWorker: 2,
+    outputs: ['block'], startWorkers: 2, defaultPlan: { block: 4 }, baseStorage: 30, stationName: "Mason's bench",
+    blurb: 'Buy raw stone and cut it into blocks for the builders.',
+  },
+  woodworker: {
+    name: 'Woodworker', site: 'Woodshop', kind: 'craft', recipes: ['plank', 'beam', 'door'], laborPerWorker: 4,
+    outputs: ['plank', 'beam', 'door'], startWorkers: 3, defaultPlan: { plank: 4, beam: 1, door: 1 }, baseStorage: 30, stationName: 'Saw bench',
+    blurb: 'Buy logs and make planks, beams and doors.',
+  },
+  builder: {
+    name: 'Builder hut', site: 'Builder hut', kind: 'build', laborPerWorker: 1,
+    outputs: [], startWorkers: 2, baseStorage: 100, stationName: 'Drafting table',
+    blurb: 'Take building orders, buy materials, and raise new buildings in town.',
+  },
+};
+export const TRADE_ORDER = ['miner', 'stoneworker', 'lumber', 'woodworker', 'builder'];
+
+// Building types on the town map. w/h = footprint in plots.
+export const BUILDING_TYPES = {
+  market: { name: 'Market square', w: 2, h: 2, buildable: false },
+  quarry: { name: 'Quarry pit', w: 1, h: 1, buildable: false, interior: [6, 6] },
+  lumbercamp: { name: 'Lumber camp', w: 1, h: 1, buildable: false, interior: [6, 6] },
+  cottage: {
+    name: 'Timber cottage', w: 1, h: 1, buildable: true, housing: 4,
+    materials: { beam: 6, plank: 30, door: 2 }, buildDays: 4, interior: [4, 4],
+  },
+  workshop: {
+    name: 'Workshop', w: 1, h: 1, buildable: true,
+    materials: { block: 20, beam: 8, plank: 30, door: 2 }, buildDays: 7, interior: [6, 6],
+  },
+  townhouse: {
+    name: 'Stone townhouse', w: 1, h: 1, buildable: true, housing: 8, floors: 2,
+    materials: { block: 40, beam: 12, plank: 40, door: 3 }, buildDays: 12, interior: [6, 8],
+  },
+};
+
+// Things an owner can place inside a building. cost is paid in goods
+// (taken from your stock first, the rest bought at market price).
+export const INTERIOR_ITEMS = {
+  station: { name: 'Work station', w: 2, h: 1, slots: 2, cost: { plank: 4, block: 2 }, info: '+2 worker places' },
+  chest: { name: 'Chest', w: 1, h: 1, storage: 40, cost: { plank: 4 }, info: '+40 storage' },
+  rack: { name: 'Storage rack', w: 2, h: 1, storage: 80, cost: { beam: 2, plank: 2 }, info: '+80 storage' },
+  shelf: { name: 'Display shelf', w: 1, h: 1, appeal: 5, cost: { plank: 6 }, info: '+5 appeal' },
+  counter: { name: 'Counter', w: 2, h: 1, appeal: 4, cost: { block: 2, plank: 3 }, info: '+4 appeal' },
+  sign: { name: 'Sign', w: 1, h: 1, appeal: 3, cost: { plank: 2 }, info: '+3 appeal' },
+};
+export const INTERIOR_ORDER = ['station', 'chest', 'rack', 'shelf', 'counter', 'sign'];
+
+// Tuning knobs. Everything about pace and balance is here.
+export const CONFIG = {
+  gridSize: 28,
+  roadEvery: 3, // a road every 3rd row and column, so every plot touches a road
+  townCenter: 14, // the market square spans plots 13 and 14
+  startRadius: 4,
+  radiusSteps: [ // buildable land grows with population
+    { pop: 28, radius: 7 },
+    { pop: 55, radius: 10 },
+    { pop: 90, radius: 13 },
+  ],
+  startPopulation: 14,
+  startCoin: 300,
+  npcStartCoin: 300,
+  daysPerWeek: 7,
+  daysPerSeason: 30,
+  seasons: ['Spring', 'Summer', 'Autumn', 'Winter'],
+  wagePerDay: 3, // per worker, paid at week end
+  crewSize: 2, // build days in BUILDING_TYPES assume this many builders
+  orderMarkup: 1.3, // order pays base material value x this
+  laborFeePerDay: 10, // plus this per build day
+  orderDeposit: 0.5, // share of the payment the client pays when a builder takes the order
+  orderExpiryDays: 12, // unclaimed orders vanish after this
+  workshopOrderEvery: 10, // days between town workshop orders
+  workshopOrderMinPop: 20,
+  townhouseMinPop: 30,
+  townhouseChance: 0.35,
+  popGrowthChance: 0.5, // chance per day a settler arrives when homes are free
+  townUsePer10Pop: { stone: 1, log: 1, block: 1, plank: 1 }, // daily household use
+  marketSpread: 0.9, // sellers get this share of the market price
+  priceElasticity: 0.6,
+  priceMin: 0.4,
+  priceMax: 3,
+  priceSmoothing: 0.5,
+  traderShare: 0.05, // outside traders import/export this share of healthy stock per day
+  noteThreshold: 0.08, // price moves of 8%+ get a note on the market board
+  maxAppealBonus: 20, // appeal points = % sale price bonus, capped
+  ownershipUnlocks: [1500, 4000, 9000], // net worth needed to own a 2nd, 3rd, 4th building
+  bankruptDays: 30, // days in debt before you lose
+};
+
+export const NPC_NAMES = [
+  'Aldric', 'Berta', 'Cedric', 'Dunstan', 'Edith', 'Godwin', 'Hilda', 'Ivo', 'Joan', 'Leofric',
+  'Matilda', 'Osric', 'Rowena', 'Sigrid', 'Tobin', 'Wulfric', 'Agnes', 'Bram', 'Elske', 'Harald',
+];
