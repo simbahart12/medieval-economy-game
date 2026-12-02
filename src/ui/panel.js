@@ -129,11 +129,11 @@ function quarryWork(app, biz) {
   const face = G.quarry.faceInfo(biz);
   const pct = (x) => `${Math.round(x * 100)}%`;
   const fc = G.quarry.forecast(s, biz);
-  const fcText = ['stone', 'goodstone', 'finestone'].filter((g) => fc[g] >= 0.05).map((g) => `${fmt(fc[g])} ${GOODS[g].short.toLowerCase()}`).join(', ') || 'nothing';
+  const fcText = ['stone', 'goodstone', 'finestone'].filter((g) => Math.round(fc[g]) > 0).map((g) => `${Math.round(fc[g])} ${GOODS[g].short.toLowerCase()}`).join(', ') || 'nothing';
   // The pit: layers you can work, and the next one to dig to.
   const layers = Qc.layers.map((l, i) => {
     if (i > q.layer) return '';
-    const left = Math.max(0, Math.floor(q.left[i]));
+    const left = Math.max(0, Math.round(q.left[i]));
     const on = i === q.face;
     return `<button class="layer ${on ? 'on' : ''}" data-act="qFace" data-i="${i}"><b>${i + 1}. ${esc(l.name)}</b>
       <span class="muted">${left ? `${left} stone left` : 'worked out'} · ${pct(l.mix[0])} rough, ${pct(l.mix[1])} good, ${pct(l.mix[2])} fine${l.yield < 1 ? ` · hauling ${pct(l.yield)}` : ''}</span></button>`;
@@ -143,7 +143,7 @@ function quarryWork(app, biz) {
   if (q.dig) {
     const need = Qc.layers[q.dig.target].digWork;
     const diggers = biz.crew.filter((w) => w.job === 'dig').length;
-    dig = `<p>Sinking a shaft to the <b>${esc(Qc.layers[q.dig.target].name.toLowerCase())}</b>: ${fmt(q.dig.done)} of ${need} work.</p>
+    dig = `<p>Sinking a shaft to the <b>${esc(Qc.layers[q.dig.target].name.toLowerCase())}</b>: ${Math.round(q.dig.done)} of ${need} work.</p>
       <div class="bar"><div style="width:${Math.min(100, Math.round((q.dig.done / need) * 100))}%"></div></div>
       <p class="${diggers ? 'muted' : 'warn'}">${diggers ? `${diggers} digging. Diggers don't quarry stone.` : 'Nobody is digging. Set someone to Dig below.'}</p>`;
   } else if (next) {
@@ -165,7 +165,7 @@ function quarryWork(app, biz) {
   const pay = Object.entries(Qc.pay).map(([k, p]) => `<button class="sm ${biz.pay === k ? 'on' : ''}" data-act="qPay" data-p="${k}">${p.name} ${p.wage}</button>`).join('');
   const aleWait = Qc.aleEveryDays - (s.day - biz.lastAle);
   return `<h3>The pit</h3>${layers}${dig}
-    <p>Today's dig: about ${fcText}${rest ? ' (rest day: nothing)' : ''}.</p>
+    <p>Today's dig: ${fcText}${rest ? ' (rest day: nothing)' : ''}.</p>
     <h3>Crew</h3>${crew}
     <div class="row wrap"><span>Pay a day</span><span class="btns">${pay}</span></div>
     <label class="chk"><input type="checkbox" data-act="qRest" ${biz.restDay ? 'checked' : ''}> Give a rest day each week (no digging that day, happier crew)</label>

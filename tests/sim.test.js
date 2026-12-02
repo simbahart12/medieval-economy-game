@@ -189,3 +189,16 @@ test('version 1 saves load and get a quarry', () => {
   assert.ok(mine(loaded).quarry);
   run(loaded, 5);
 });
+
+test('every resource stays a whole number', () => {
+  for (const trade of G.TRADE_ORDER) {
+    const s = G.newGame({ trade, seed: 21 });
+    for (let d = 0; d < 60; d++) {
+      for (const c of s.contracts.filter((x) => x.status === 'offer')) G.contractAccept(s, c.id);
+      G.endDay(s);
+      for (const b of s.businesses) for (const [g, q] of Object.entries(b.stock)) assert.ok(Number.isInteger(q), `${trade} day ${d}: ${b.name} has ${q} ${g}`);
+      for (const [g, m] of Object.entries(s.market.goods)) assert.ok(Number.isInteger(m.stock), `${trade} day ${d}: market has ${m.stock} ${g}`);
+      for (const b of s.businesses) if (b.quarry) for (const n of b.quarry.left) assert.ok(Number.isInteger(n));
+    }
+  }
+});

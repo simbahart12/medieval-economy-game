@@ -14,7 +14,6 @@ export function initQuarry(state, biz) {
     face: 0, // layer the crew is working
     left: QUARRY.layers.map((l) => l.stone),
     dig: null, // { target, done } while a shaft is being sunk
-    carry: { stone: 0, goodstone: 0, finestone: 0 },
   };
   biz.pay = 'fair';
   biz.restDay = false;
@@ -98,7 +97,7 @@ export function faceInfo(biz) {
   const q = biz.quarry;
   const layer = QUARRY.layers[q.face];
   const exhausted = q.left[q.face] <= 0;
-  return { layer, exhausted, left: Math.max(0, Math.floor(q.left[q.face])), mix: exhausted ? [1, 0, 0] : layer.mix };
+  return { layer, exhausted, left: Math.max(0, Math.round(q.left[q.face])), mix: exhausted ? [1, 0, 0] : layer.mix };
 }
 
 // Grade mix for one worker: skill turns some rough stone into better finds.
@@ -135,12 +134,9 @@ export function runQuarry(state, biz, note) {
   } else {
     // Quarrying
     const fc = quarryForecast(state, biz);
+    // Resources are whole numbers: round to nearest, .5 rounds up.
     const made = {};
-    for (const g of GRADES) {
-      q.carry[g] += fc[g];
-      made[g] = Math.floor(q.carry[g] + 1e-9);
-      q.carry[g] -= made[g];
-    }
+    for (const g of GRADES) made[g] = Math.round(fc[g]);
     // Storage: keep the most valuable stone first.
     let space = freeSpace(biz);
     let lost = 0;
