@@ -2,6 +2,7 @@
 // Buttons carry data-act attributes; main.js turns clicks into game actions.
 import * as G from '../sim/game.js';
 
+const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 const { GOODS, GOOD_ORDER, TRADES, RECIPES, BUILDING_TYPES, INTERIOR_ITEMS, CONFIG } = G;
 
 export function esc(s) {
@@ -232,7 +233,7 @@ function interiorPanel(app) {
   let palette = '';
   if (own) {
     palette = `<section class="card"><h2>Furnish</h2>
-      <p class="muted">Pick an item, then click the floor. Materials come from your stock first; the rest is bought at market price. Press R to rotate.</p>
+      <p class="muted">${TOUCH ? 'Pick an item, tap the floor to preview it, then tap the same spot again to place it.' : 'Pick an item, then click the floor. Press R to rotate.'} Materials come from your stock first; the rest is bought at market price.</p>
       <div class="palette">${G.INTERIOR_ORDER.map((type) => {
         const d = INTERIOR_ITEMS[type];
         const q = G.interiorItemQuote(s, biz.id, type);
@@ -241,7 +242,7 @@ function interiorPanel(app) {
           <b>${esc(name)}</b><span>${esc(d.info)}</span><span class="muted">${goodsList(d.cost)}${q.coin ? ` · ${fmt(q.coin)} coin` : ' · in stock'}</span></button>`;
       }).join('')}</div>
       <div class="row wrap"><button class="${tool.move ? 'on' : ''}" data-act="toolMove">Move</button><button class="${tool.remove ? 'on' : ''}" data-act="toolRemove">Remove</button>
-      <button data-act="rotate">Rotate (R)</button><button data-act="toolNone">Done</button></div>
+      <button data-act="rotate">${TOUCH ? 'Rotate' : 'Rotate (R)'}</button><button data-act="toolNone">Done</button></div>
       <p class="muted">Removing an item puts its materials back in your stock.</p></section>`;
   }
   const sel = app.selectedItemId && biz.interior.items.find((i) => i.id === app.selectedItemId);
