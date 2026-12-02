@@ -89,6 +89,13 @@ th { font-size: 11px; color: var(--muted); font-weight: 400; }
 .tabs { display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap; }
 .order, .proj { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .proj { display: block; }
+.order.hl { background: rgba(176, 128, 48, 0.08); }
+.btns { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.layer { display: block; width: 100%; text-align: left; margin: 4px 0; padding: 6px 8px; }
+.layer span { display: block; font-size: 12px; }
+.crew { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.crew .good { color: var(--good); }
+.crew .bad { color: var(--bad); }
 .notes, .log { list-style: none; padding: 0; margin: 0; }
 .notes li, .log li { padding: 4px 0; border-top: 1px solid var(--line); line-height: 1.35; }
 .log li.good { color: var(--good); }
@@ -166,6 +173,9 @@ button, select, input { touch-action: manipulation; }
   .plan td.num button.sm { min-width: 44px; }
   .order { flex-wrap: wrap; }
   .order button { width: 100%; }
+  .order .btns, .crew .btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); width: 100%; }
+  .crew { flex-wrap: wrap; }
+  .layer span { font-size: 13px; }
   .palette .item { min-height: 72px; }
   #toasts { top: 70px; bottom: auto; width: calc(100% - 24px); }
   .toast { font-size: 13px; padding: 6px 10px; }

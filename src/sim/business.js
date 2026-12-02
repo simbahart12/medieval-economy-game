@@ -3,6 +3,7 @@ import { TRADES, RECIPES, GOODS, BUILDING_TYPES, CONFIG, NPC_NAMES } from './dat
 import { defaultInterior } from './interior.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool } from './accounts.js';
 import { marketBuy, marketSell, buyPrice, sellPrice } from './market.js';
+import { initQuarry, runQuarry, addWorker, removeWorker, npcQuarry, contractReserve } from './quarry.js';
 
 export function newId(state) {
   return state.nextId++;
@@ -34,6 +35,7 @@ export function createBusiness(state, { trade, owner, building, workers }) {
   };
   building.businessId = biz.id;
   state.businesses.push(biz);
+  if (t.quarry) initQuarry(state, biz);
   return biz;
 }
 
@@ -86,6 +88,11 @@ export function runProduction(state, biz) {
         return;
       }
     }
+    if (t.quarry) {
+      if (biz.owner === 'npc') npcQuarry(biz);
+      runQuarry(state, biz, note);
+      return;
+    }
     for (const [g, per] of Object.entries(t.yieldPerWorker)) {
       const n = Math.min(per * biz.workers, freeSpace(biz));
       if (n <= 0 && biz.workers > 0) rep.note = 'Storage full';
@@ -119,8 +126,11 @@ export function autoBuyInputs(state, biz) {
 }
 
 export function sellOutputs(state, biz) {
+  // A player quarry holds back stone promised to contracts.
+  const hold = biz.owner === 'player' && TRADES[biz.trade].quarry ? contractReserve(state) : {};
   for (const g of TRADES[biz.trade].outputs) {
-    if (biz.stock[g]) marketSell(state, biz, g, biz.stock[g]);
+    const n = (biz.stock[g] || 0) - (hold[g] || 0);
+    if (n > 0) marketSell(state, biz, g, n);
   }
 }
 
@@ -167,16 +177,16 @@ export function npcCraftPlan(state, biz) {
 
 export function npcDailyStaffing(state, biz) {
   const t = TRADES[biz.trade];
-  if (biz.workers < t.startWorkers && canHire(state, biz).ok) biz.workers++;
+  if (biz.workers < t.startWorkers && canHire(state, biz).ok) addWorker(state, biz);
 }
 
 export function npcWeeklyReview(state, biz) {
   const t = TRADES[biz.trade];
   const out = t.outputs[0];
   const short = out ? state.market.goods[out].stock < GOODS[out].target : true;
-  if (biz.weekNet < 0 && biz.workers > 1) biz.workers--;
-  else if (biz.weekNet > CONFIG.wagePerDay * 7 && short && canHire(state, biz).ok) biz.workers++;
-  else if (getCoin(state, biz) < 0 && biz.workers > 1) biz.workers--;
+  if (biz.weekNet < 0 && biz.workers > 1) removeWorker(biz);
+  else if (biz.weekNet > CONFIG.wagePerDay * 7 && short && canHire(state, biz).ok) addWorker(state, biz);
+  else if (getCoin(state, biz) < 0 && biz.workers > 1) removeWorker(biz);
 }
 
 export function npcPrepare(state, biz) {

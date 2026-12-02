@@ -1,7 +1,7 @@
 // The game: setup, the daily turn, and every action the player can take.
 // The UI only calls functions in this file and reads the state object.
 // The state is plain JSON, which is also the save file format.
-import { TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES } from './data.js';
+import { TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY } from './data.js';
 import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
 import { housing, updateRadius, canPlaceBuilding, validPlots } from './town.js';
@@ -15,8 +15,9 @@ import {
   addBuilding, postOrder, acceptOrder, builderProjects, builderAutoBuy, runBuilder,
   expireOrders, addLog, activeOrders, getBuilding, orderPayment,
 } from './construction.js';
+import * as Q from './quarry.js';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -35,12 +36,13 @@ export function newGame({ trade, seed = Date.now() % 1e9 }) {
     rngSeed: seed | 0,
     day: 1,
     nextId: 1,
-    player: { coin: CONFIG.startCoin, trade, debtDays: 0, gameOver: null, seasonStartWorth: 0 },
+    player: { coin: CONFIG.startCoin, trade, debtDays: 0, gameOver: null, seasonStartWorth: 0, reputation: QUARRY.startRep },
     market: createMarket(),
     town: { radius: CONFIG.startRadius, population: CONFIG.startPopulation, lastWorkshopOrder: 0 },
     buildings: [],
     businesses: [],
     orders: [],
+    contracts: [],
     log: [],
     stats: { built: 0, builtAtSeasonStart: 0 },
   };
@@ -111,14 +113,16 @@ export function endDay(state) {
     if (TRADES[b.trade].kind === 'build') runBuilder(state, b);
     else runProduction(state, b);
   }
-  // 4. Selling.
+  // 4. Contract deliveries (player quarry), then selling.
+  const quarry = playerBusinesses(state).find((b) => TRADES[b.trade].quarry);
+  if (quarry) Q.contractsDaily(state, quarry);
   for (const b of businesses) {
     if (b.owner === 'npc' || b.autoSell) sellOutputs(state, b);
   }
   // 5. The town lives: households use goods, settlers arrive, new orders appear.
   runTown(state);
   // 6. Wages build up daily and fall due at week end.
-  for (const b of businesses) b.wagesOwed += b.workers * CONFIG.wagePerDay;
+  for (const b of businesses) b.wagesOwed += Q.dailyWage(b);
   if (state.day % CONFIG.daysPerWeek === 0) {
     for (const b of businesses) {
       if (b.wagesOwed) addCoin(state, b, -b.wagesOwed, 'Wages');
@@ -207,15 +211,73 @@ export function hire(state, bizId) {
   if (!b) return { ok: false, reason: 'Not your business' };
   const c = canHire(state, b);
   if (!c.ok) return c;
-  b.workers++;
+  Q.addWorker(state, b);
+  const w = b.crew ? b.crew.at(-1) : null;
+  return { ok: true, worker: w };
+}
+
+export function fire(state, bizId, workerId = null) {
+  const b = ownBiz(state, bizId);
+  if (!b || b.workers <= 0) return { ok: false, reason: 'Nobody to let go' };
+  Q.removeWorker(b, workerId);
   return { ok: true };
 }
 
-export function fire(state, bizId) {
+// ---------- The quarry ----------
+
+function ownQuarry(state, bizId) {
   const b = ownBiz(state, bizId);
-  if (!b || b.workers <= 0) return { ok: false, reason: 'Nobody to let go' };
-  b.workers--;
+  return b && b.quarry ? b : null;
+}
+const noQuarry = { ok: false, reason: 'Not your quarry' };
+
+export function quarryDig(state, bizId) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.startDig(state, b) : noQuarry;
+}
+export function quarryFace(state, bizId, face) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.setFace(b, face) : noQuarry;
+}
+export function quarryJob(state, bizId, workerId, job) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.setJob(b, workerId, job) : noQuarry;
+}
+export function quarryPay(state, bizId, level) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.setPay(b, level) : noQuarry;
+}
+export function quarryRestDay(state, bizId, on) {
+  const b = ownQuarry(state, bizId);
+  if (!b) return noQuarry;
+  b.restDay = !!on;
   return { ok: true };
+}
+export function quarryAle(state, bizId) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.standAle(state, b) : noQuarry;
+}
+export function quarryTrain(state, bizId, workerId) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.trainWorker(state, b, workerId) : noQuarry;
+}
+export function contractAccept(state, id) {
+  return Q.acceptContract(state, id);
+}
+export function contractDecline(state, id) {
+  return Q.declineContract(state, id);
+}
+// Hand over stone right now instead of waiting for the end of the day.
+export function contractDeliver(state, id) {
+  const b = playerBusinesses(state).find((x) => x.quarry);
+  const c = state.contracts.find((x) => x.id === id);
+  if (!b || !c || c.status !== 'active') return { ok: false, reason: 'Nothing to deliver' };
+  const n = Math.min(b.stock[c.good] || 0, c.qty - c.delivered);
+  if (n <= 0) return { ok: false, reason: `You have no ${GOODS[c.good].short.toLowerCase()} in stock` };
+  b.stock[c.good] -= n;
+  c.delivered += n;
+  if (c.delivered >= c.qty) Q.finishContract(state, b, c);
+  return { ok: true, count: n };
 }
 
 export function changePlan(state, bizId, recipe, delta) {
@@ -359,8 +421,21 @@ export function saveToJson(state) {
 
 export function loadFromJson(json) {
   const s = JSON.parse(json);
+  if (s && s.version === 1) migrateV1(s);
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
+}
+
+// Version 1 had one stone grade and no crew, layers or contracts.
+function migrateV1(s) {
+  for (const g of ['goodstone', 'finestone']) {
+    const d = GOODS[g];
+    s.market.goods[g] = { stock: d.target, price: d.base, prevPrice: d.base, history: [d.base], sold: 0, bought: 0, used: 0, imported: 0, exported: 0 };
+  }
+  s.player.reputation = QUARRY.startRep;
+  s.contracts = [];
+  for (const b of s.businesses) if (TRADES[b.trade].quarry) Q.initQuarry(s, b);
+  s.version = 2;
 }
 
 // Re-exported so the UI needs only this module.
@@ -368,5 +443,9 @@ export {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, orderPayment,
   housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
   canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
-  sellPrice, buyPrice,
+  sellPrice, buyPrice, QUARRY,
+};
+export const quarry = {
+  forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,
+  dailyWage: Q.dailyWage, repTier: Q.repTier, isRestDay: Q.isRestDay, reserve: Q.contractReserve,
 };

@@ -218,7 +218,16 @@ const actions = {
     render();
   },
   hire: () => result(G.hire(app.state, focusBiz().id)),
-  fire: () => result(G.fire(app.state, focusBiz().id)),
+  fire: (d) => result(G.fire(app.state, focusBiz().id, d.w ? Number(d.w) : null)),
+  qFace: (d) => result(G.quarryFace(app.state, focusBiz().id, Number(d.i))),
+  qDig: () => result(G.quarryDig(app.state, focusBiz().id), 'Digging started. Set one or more miners to Dig.'),
+  qJob: (d) => result(G.quarryJob(app.state, focusBiz().id, Number(d.w), d.j)),
+  qPay: (d) => result(G.quarryPay(app.state, focusBiz().id, d.p)),
+  qAle: () => result(G.quarryAle(app.state, focusBiz().id), 'The crew cheers. Morale is up.'),
+  qTrain: (d) => result(G.quarryTrain(app.state, focusBiz().id, Number(d.w)), 'Training paid for.'),
+  cAccept: (d) => result(G.contractAccept(app.state, Number(d.id)), 'Contract taken.'),
+  cDecline: (d) => result(G.contractDecline(app.state, Number(d.id))),
+  cDeliver: (d) => result(G.contractDeliver(app.state, Number(d.id))),
   plan: (d) => result(G.changePlan(app.state, focusBiz().id, d.r, Number(d.d))),
   buy: (d) => result(G.buy(app.state, focusBiz().id, d.g, Number(d.q))),
   sell: (d) => result(G.sell(app.state, focusBiz().id, d.g, Number(d.q))),
@@ -284,6 +293,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset && el.dataset.act === 'flag') result(G.setFlag(app.state, focusBiz().id, el.dataset.f, el.checked));
+  if (el.dataset && el.dataset.act === 'qRest') result(G.quarryRestDay(app.state, focusBiz().id, el.checked));
 });
 document.addEventListener('keydown', (e) => {
   if (!app.state || e.target.closest('input, select, textarea') || !$('#start').hidden) return;

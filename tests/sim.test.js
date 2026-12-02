@@ -118,3 +118,74 @@ function findSpot(b, type) {
   }
   throw new Error('no room');
 }
+
+// ---------- The quarry ----------
+
+test('the miner crew list stays in step with hiring and letting go', () => {
+  const s = G.newGame({ trade: 'miner', seed: 4 });
+  const b = mine(s);
+  assert.equal(b.crew.length, b.workers);
+  const spot = findSpot(b, 'station');
+  G.placeInteriorItem(s, b.id, 'station', spot.x, spot.y, spot.rot);
+  assert.ok(G.hire(s, b.id).ok);
+  assert.equal(b.crew.length, b.workers);
+  const id = b.crew[0].id;
+  assert.ok(G.fire(s, b.id, id).ok);
+  assert.ok(!b.crew.some((w) => w.id === id));
+  assert.equal(b.crew.length, b.workers);
+});
+
+test('digging deeper reaches a new layer with better stone', () => {
+  const s = G.newGame({ trade: 'miner', seed: 6 });
+  const b = mine(s);
+  const coin = s.player.coin;
+  assert.ok(G.quarryDig(s, b.id).ok);
+  assert.equal(s.player.coin, coin - G.QUARRY.layers[1].digCost);
+  for (const w of b.crew) G.quarryJob(s, b.id, w.id, 'dig');
+  for (let i = 0; i < 40 && b.quarry.layer === 0; i++) G.endDay(s);
+  assert.equal(b.quarry.layer, 1);
+  assert.equal(b.quarry.face, 1);
+  run(s, 15);
+  assert.ok(G.quarryFace(s, b.id, 0).ok);
+  assert.equal(G.quarryFace(s, b.id, 2).ok, false);
+});
+
+test('miners gain skill and morale follows pay', () => {
+  const s = G.newGame({ trade: 'miner', seed: 8 });
+  const b = mine(s);
+  G.quarryPay(s, b.id, 'good');
+  run(s, 25);
+  for (const w of b.crew) assert.ok(w.xp >= 20);
+  for (const w of b.crew) assert.ok(w.morale > G.QUARRY.startMorale);
+  G.quarryPay(s, b.id, 'low');
+  run(s, 10);
+  for (const w of b.crew) assert.ok(w.morale < 60);
+});
+
+test('contracts: taking one holds stone back from sale and pays on delivery', () => {
+  const s = G.newGame({ trade: 'miner', seed: 10 });
+  const b = mine(s);
+  for (let i = 0; i < 10 && !s.contracts.some((c) => c.status === 'offer' && c.good === 'stone'); i++) G.endDay(s);
+  const c = s.contracts.find((x) => x.status === 'offer' && x.good === 'stone');
+  assert.ok(c, 'no rough stone offer appeared');
+  assert.ok(G.contractAccept(s, c.id).ok);
+  const rep = s.player.reputation;
+  for (let i = 0; i < c.days && c.status === 'active'; i++) G.endDay(s);
+  assert.equal(c.status, 'done');
+  assert.ok(s.player.reputation > rep);
+});
+
+test('version 1 saves load and get a quarry', () => {
+  const s = G.newGame({ trade: 'miner', seed: 2 });
+  const old = JSON.parse(G.saveToJson(s));
+  old.version = 1;
+  delete old.contracts;
+  delete old.player.reputation;
+  delete old.market.goods.goodstone;
+  delete old.market.goods.finestone;
+  for (const b of old.businesses) { delete b.quarry; delete b.crew; }
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  assert.equal(loaded.version, G.SAVE_VERSION);
+  assert.ok(mine(loaded).quarry);
+  run(loaded, 5);
+});
