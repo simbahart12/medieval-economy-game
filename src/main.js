@@ -293,6 +293,10 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset && el.dataset.act === 'flag') result(G.setFlag(app.state, focusBiz().id, el.dataset.f, el.checked));
+  if (el.dataset && el.dataset.act === 'mktQ') {
+    app.mktQuality = { ...(app.mktQuality || {}), [el.dataset.r]: el.value };
+    render();
+  }
   if (el.dataset && el.dataset.act === 'qRest') result(G.quarryRestDay(app.state, focusBiz().id, el.checked));
 });
 document.addEventListener('keydown', (e) => {

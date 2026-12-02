@@ -3,14 +3,14 @@
 import * as G from '../sim/game.js';
 
 const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-const { GOODS, GOOD_ORDER, TRADES, RECIPES, BUILDING_TYPES, INTERIOR_ITEMS, CONFIG } = G;
+const { GOODS, GOOD_ORDER, TRADES, RECIPES, BUILDING_TYPES, INTERIOR_ITEMS, CONFIG, goodName } = G;
 
 export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 const fmt = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
-const goodsList = (obj) => Object.entries(obj).filter(([, q]) => q).map(([g, q]) => `${q} ${GOODS[g].short.toLowerCase()}`).join(', ');
+const goodsList = (obj) => Object.entries(obj).filter(([, q]) => q).map(([g, q]) => `${q} ${goodName(g)}`).join(', ');
 
 export function headerHtml(app) {
   const s = app.state;
@@ -90,7 +90,7 @@ function businessCard(app) {
     work = quarryWork(app, biz);
   } else if (t.kind === 'extract') {
     const [g, per] = Object.entries(t.yieldPerWorker)[0];
-    work = `<p>Each worker digs ${per} ${GOODS[g].short.toLowerCase()} a day. Today: about ${per * biz.workers}.</p>`;
+    work = `<p>Each worker digs ${per} ${goodName(g)} a day. Today: about ${per * biz.workers}.</p>`;
   } else if (t.kind === 'craft') {
     const used = G.planLabor(biz);
     const cap = G.laborCapacity(biz);
@@ -105,7 +105,7 @@ function businessCard(app) {
   const rep = biz.lastReport;
   const made = goodsList(rep.made);
   const usedG = goodsList(rep.used);
-  const stock = GOOD_ORDER.filter((g) => biz.stock[g]).map((g) => `${biz.stock[g]} ${GOODS[g].short.toLowerCase()}`).join(', ') || 'empty';
+  const stock = GOOD_ORDER.filter((g) => biz.stock[g]).map((g) => `${biz.stock[g]} ${goodName(g)}`).join(', ') || 'empty';
   return `<section class="card">
     ${tabs}
     <h2>${esc(biz.name)} <span class="tag">${esc(t.name)}</span></h2>
@@ -129,7 +129,7 @@ function quarryWork(app, biz) {
   const face = G.quarry.faceInfo(biz);
   const pct = (x) => `${Math.round(x * 100)}%`;
   const fc = G.quarry.forecast(s, biz);
-  const fcText = ['stone', 'goodstone', 'finestone'].filter((g) => Math.round(fc[g]) > 0).map((g) => `${Math.round(fc[g])} ${GOODS[g].short.toLowerCase()}`).join(', ') || 'nothing';
+  const fcText = ['stone', 'goodstone', 'finestone'].filter((g) => Math.round(fc[g]) > 0).map((g) => `${Math.round(fc[g])} ${goodName(g)}`).join(', ') || 'nothing';
   // The pit: layers you can work, and the next one to dig to.
   const layers = Qc.layers.map((l, i) => {
     if (i > q.layer) return '';
@@ -182,7 +182,7 @@ function contractsCard(app) {
   const list = s.contracts.filter((c) => c.status === 'offer' || c.status === 'active');
   const recent = s.contracts.filter((c) => c.status === 'done' || c.status === 'failed').slice(-3).reverse();
   const row = (c) => {
-    const g = GOODS[c.good].short.toLowerCase();
+    const g = goodName(c.good);
     if (c.status === 'offer') {
       const left = G.QUARRY.offerDays - (s.day - c.posted);
       return `<div class="order"><div><b>${esc(c.client)}</b> · ${c.qty} ${esc(g)} · pays ${c.pay}
@@ -224,12 +224,25 @@ function marketCard(app) {
   const s = app.state;
   const mine = G.playerBusinesses(s);
   const biz = mine.find((b) => b.id === app.focusId) || mine[0];
-  const rows = GOOD_ORDER.map((g) => {
+  // One row per resource; resources with grades get a quality dropdown.
+  const groups = [];
+  for (const g of GOOD_ORDER) {
+    const r = GOODS[g].resource || g;
+    const grp = groups.find((x) => x.r === r);
+    if (grp) grp.goods.push(g);
+    else groups.push({ r, goods: [g] });
+  }
+  const rows = groups.map(({ r, goods }) => {
+    const pick = app.mktQuality && goods.includes(app.mktQuality[r]) ? app.mktQuality[r] : goods[0];
+    const g = pick;
     const m = s.market.goods[g];
+    const label = goods.length > 1
+      ? `${esc(GOODS[g].resource)} <select class="qual" data-act="mktQ" data-r="${esc(r)}">${goods.map((x) => `<option value="${x}" ${x === g ? 'selected' : ''}>${esc(GOODS[x].quality)}</option>`).join('')}</select>`
+      : esc(GOODS[g].short);
     const diff = m.price - m.prevPrice;
     const arrow = diff > 0.05 ? '<span class="up">▲</span>' : diff < -0.05 ? '<span class="down">▼</span>' : '<span class="muted">·</span>';
     const have = biz ? biz.stock[g] || 0 : 0;
-    return `<tr><td>${esc(GOODS[g].short)}</td><td class="num">${fmt(m.price)} ${arrow}</td><td class="num">${Math.floor(m.stock)}</td><td class="num">${have}</td>
+    return `<tr><td>${label}</td><td class="num">${fmt(m.price)} ${arrow}</td><td class="num">${Math.floor(m.stock)}</td><td class="num">${have}</td>
       <td class="btns"><button class="sm" data-act="buy" data-g="${g}" data-q="1">+1</button><button class="sm" data-act="buy" data-g="${g}" data-q="10">+10</button>
       <button class="sm" data-act="sell" data-g="${g}" data-q="1" ${have ? '' : 'disabled'}>−1</button><button class="sm" data-act="sell" data-g="${g}" data-q="${have}" ${have ? '' : 'disabled'}>Sell all</button></td></tr>`;
   }).join('');

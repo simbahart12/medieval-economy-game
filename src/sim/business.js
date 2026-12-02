@@ -1,5 +1,5 @@
 // Businesses: workers, production, and the simple rules NPC owners follow.
-import { TRADES, RECIPES, GOODS, BUILDING_TYPES, CONFIG, NPC_NAMES } from './data.js';
+import { TRADES, RECIPES, GOODS, BUILDING_TYPES, CONFIG, NPC_NAMES, goodName } from './data.js';
 import { defaultInterior } from './interior.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool } from './accounts.js';
 import { marketBuy, marketSell, buyPrice, sellPrice } from './market.js';
@@ -108,7 +108,7 @@ export function runProduction(state, biz) {
       for (let i = 0; i < (biz.plan[r] || 0); i++) {
         if (labor < rec.labor) break;
         const hasInputs = Object.entries(rec.inputs).every(([g, q]) => (biz.stock[g] || 0) >= q);
-        if (!hasInputs) { rep.note = `Ran out of ${GOODS[Object.keys(rec.inputs)[0]].short.toLowerCase()}`; break; }
+        if (!hasInputs) { rep.note = `Ran out of ${goodName(Object.keys(rec.inputs)[0])}`; break; }
         const inQty = Object.values(rec.inputs).reduce((a, b) => a + b, 0);
         const outQty = Object.values(rec.outputs).reduce((a, b) => a + b, 0);
         if (outQty - inQty > freeSpace(biz)) { rep.note = 'Storage full'; break; }

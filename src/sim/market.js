@@ -1,5 +1,5 @@
 // One shared town market. Prices float with stock: low stock, high price.
-import { GOODS, GOOD_ORDER, CONFIG } from './data.js';
+import { GOODS, GOOD_ORDER, CONFIG, goodName } from './data.js';
 import { clamp } from './rng.js';
 import { appealBonus } from './interior.js';
 import { addCoin, freeSpace, getCoin } from './accounts.js';
@@ -38,7 +38,7 @@ export function marketBuy(state, biz, good, qty) {
   m.stock -= n;
   m.bought += n;
   biz.stock[good] = (biz.stock[good] || 0) + n;
-  addCoin(state, biz, -n * price, `Bought ${GOODS[good].short.toLowerCase()}`);
+  addCoin(state, biz, -n * price, `Bought ${goodName(good)}`);
   return n;
 }
 
@@ -50,7 +50,7 @@ export function marketSell(state, biz, good, qty) {
   m.stock += n;
   m.sold += n;
   biz.stock[good] -= n;
-  addCoin(state, biz, n * price, `Sold ${GOODS[good].short.toLowerCase()}`);
+  addCoin(state, biz, n * price, `Sold ${goodName(good)}`);
   return n;
 }
 

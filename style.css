@@ -183,3 +183,4 @@ button, select, input { touch-action: manipulation; }
   .start-box { padding: 16px; }
   .roles { grid-template-columns: 1fr; }
 }
+select.qual { margin-left: 4px; padding: 2px 4px; }

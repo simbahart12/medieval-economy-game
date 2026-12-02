@@ -3,21 +3,26 @@
 // (as a JSON or GDScript dictionary) without changes.
 
 export const GOODS = {
-  stone: { name: 'Rough stone', short: 'Stone', base: 3, target: 60 },
-  goodstone: { name: 'Good stone', short: 'Good stone', base: 7, target: 30 },
-  finestone: { name: 'Fine stone', short: 'Fine stone', base: 18, target: 12 },
+  // resource + quality: goods that are grades of one material show as "Stone (Rough)" etc.
+  stone: { name: 'Stone (Rough)', short: 'Stone (Rough)', resource: 'Stone', quality: 'Rough', base: 3, target: 60 },
+  goodstone: { name: 'Stone (Good)', short: 'Stone (Good)', resource: 'Stone', quality: 'Good', base: 7, target: 30 },
+  finestone: { name: 'Stone (Fine)', short: 'Stone (Fine)', resource: 'Stone', quality: 'Fine', base: 18, target: 12 },
   log: { name: 'Logs', short: 'Logs', base: 4, target: 60 },
   block: { name: 'Cut stone blocks', short: 'Blocks', base: 10, target: 40 },
   plank: { name: 'Planks', short: 'Planks', base: 5, target: 80 },
   beam: { name: 'Beams', short: 'Beams', base: 12, target: 30 },
   door: { name: 'Doors and shutters', short: 'Doors', base: 25, target: 10 },
 };
+// How a good reads inside a sentence: graded goods keep "Stone (Good)", others go lower case.
+export function goodName(id) {
+  return GOODS[id].quality ? GOODS[id].short : GOODS[id].short.toLowerCase();
+}
 export const GOOD_ORDER = ['stone', 'goodstone', 'finestone', 'log', 'block', 'plank', 'beam', 'door'];
 
 // labor = worker-labor points one batch takes.
 export const RECIPES = {
   block: { name: 'Cut stone block', inputs: { stone: 2 }, outputs: { block: 1 }, labor: 1 },
-  block2: { name: 'Block from good stone', inputs: { goodstone: 1 }, outputs: { block: 1 }, labor: 1 },
+  block2: { name: 'Block from Stone (Good)', inputs: { goodstone: 1 }, outputs: { block: 1 }, labor: 1 },
   plank: { name: 'Planks (2)', inputs: { log: 1 }, outputs: { plank: 2 }, labor: 2 },
   beam: { name: 'Beam', inputs: { log: 2 }, outputs: { beam: 1 }, labor: 2 },
   door: { name: 'Door or shutter', inputs: { plank: 4 }, outputs: { door: 1 }, labor: 2 },

@@ -1,6 +1,6 @@
 // The quarry: pit layers, stone grades, the mining crew, and stone contracts.
 // Pure rules on the state object, like the rest of src/sim.
-import { QUARRY, GOODS, CONFIG, NPC_NAMES } from './data.js';
+import { QUARRY, GOODS, CONFIG, NPC_NAMES, goodName } from './data.js';
 import { rngNext, rngInt, round1, clamp } from './rng.js';
 import { addCoin, getCoin, freeSpace } from './accounts.js';
 
@@ -331,7 +331,7 @@ export function contractsDaily(state, miner) {
   const offers = list.filter((c) => c.status === 'offer').length;
   if (offers < QUARRY.maxOffers && state.day % QUARRY.offerEvery === 0) {
     const c = offerContract(state);
-    addLog(state, `${c.client} wants ${c.qty} ${GOODS[c.good].short.toLowerCase()} for ${c.note}. Pays ${c.pay} coin.`);
+    addLog(state, `${c.client} wants ${c.qty} ${goodName(c.good)} for ${c.note}. Pays ${c.pay} coin.`);
   }
   // Keep the list short.
   state.contracts = list.filter((c) => ['offer', 'active'].includes(c.status) || state.day - (c.closed ?? c.posted) < 10);
@@ -343,7 +343,7 @@ export function finishContract(state, miner, c) {
   addCoin(state, miner, c.pay, 'Contract paid');
   const gain = QUARRY.repGain + Math.floor(c.qty * GOODS[c.good].base / 100);
   changeRep(state, gain);
-  addLog(state, `Contract done: ${c.client} paid ${c.pay} coin for the ${GOODS[c.good].short.toLowerCase()}. Reputation +${gain}.`, 'good');
+  addLog(state, `Contract done: ${c.client} paid ${c.pay} coin for the ${goodName(c.good)}. Reputation +${gain}.`, 'good');
 }
 
 function failContract(state, miner, c) {
@@ -352,7 +352,7 @@ function failContract(state, miner, c) {
   const partial = Math.round((c.pay * c.delivered / c.qty) * QUARRY.failPayShare);
   if (partial > 0 && miner) addCoin(state, miner, partial, 'Contract (part paid)');
   changeRep(state, -QUARRY.repLoss);
-  addLog(state, `Missed deadline: ${c.client} got ${c.delivered} of ${c.qty} ${GOODS[c.good].short.toLowerCase()}${partial ? ` and paid only ${partial} coin` : ''}. Reputation −${QUARRY.repLoss}.`, 'bad');
+  addLog(state, `Missed deadline: ${c.client} got ${c.delivered} of ${c.qty} ${goodName(c.good)}${partial ? ` and paid only ${partial} coin` : ''}. Reputation −${QUARRY.repLoss}.`, 'bad');
 }
 
 function changeRep(state, d) {

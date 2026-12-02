@@ -1,7 +1,7 @@
 // The game: setup, the daily turn, and every action the player can take.
 // The UI only calls functions in this file and reads the state object.
 // The state is plain JSON, which is also the save file format.
-import { TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY } from './data.js';
+import { TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, goodName } from './data.js';
 import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
 import { housing, updateRadius, canPlaceBuilding, validPlots } from './town.js';
@@ -273,7 +273,7 @@ export function contractDeliver(state, id) {
   const c = state.contracts.find((x) => x.id === id);
   if (!b || !c || c.status !== 'active') return { ok: false, reason: 'Nothing to deliver' };
   const n = Math.min(b.stock[c.good] || 0, c.qty - c.delivered);
-  if (n <= 0) return { ok: false, reason: `You have no ${GOODS[c.good].short.toLowerCase()} in stock` };
+  if (n <= 0) return { ok: false, reason: `You have no ${goodName(c.good)} in stock` };
   b.stock[c.good] -= n;
   c.delivered += n;
   if (c.delivered >= c.qty) Q.finishContract(state, b, c);
@@ -302,7 +302,7 @@ export function buy(state, bizId, good, qty) {
   const b = ownBiz(state, bizId);
   if (!b) return { ok: false, reason: 'Not your business' };
   const m = state.market.goods[good];
-  if (m.stock < 1) return { ok: false, reason: `The market has no ${GOODS[good].short.toLowerCase()} left` };
+  if (m.stock < 1) return { ok: false, reason: `The market has no ${goodName(good)} left` };
   if (freeSpace(b) < 1) return { ok: false, reason: 'Your storage is full' };
   if (getCoin(state, b) < m.price) return { ok: false, reason: 'Not enough coin' };
   const n = marketBuy(state, b, good, qty);
@@ -374,7 +374,7 @@ export function placeInteriorItem(state, bizId, type, x, y, rot = 0) {
   if (!canPlaceItem(b.interior, type, x, y, rot)) return { ok: false, reason: 'Does not fit there' };
   const plan = itemCostPlan(state, b, type);
   for (const [g, q] of Object.entries(plan.toBuy)) {
-    if (state.market.goods[g].stock < q) return { ok: false, reason: `The market is short of ${GOODS[g].short.toLowerCase()}` };
+    if (state.market.goods[g].stock < q) return { ok: false, reason: `The market is short of ${goodName(g)}` };
   }
   if (plan.coin > getCoin(state, b)) return { ok: false, reason: `Needs ${plan.coin} coin for materials` };
   for (const [g, q] of Object.entries(plan.fromStock)) b.stock[g] -= q;
@@ -460,7 +460,7 @@ export {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, orderPayment,
   housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
   canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
-  sellPrice, buyPrice, QUARRY,
+  sellPrice, buyPrice, QUARRY, goodName,
 };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,
