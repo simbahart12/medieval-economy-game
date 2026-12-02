@@ -24,6 +24,14 @@ export function headerHtml(app) {
     <button class="primary" data-act="endDay" ${s.player.gameOver ? 'disabled' : ''} title="Space">End day</button>`;
 }
 
+// Tab bar used on phones, where the panel shows one group of cards at a time.
+export function tabsHtml(app) {
+  if (app.scene === 'interior') return '';
+  const open = G.activeOrders(app.state).filter((o) => o.status === 'open').length;
+  const tabs = [['you', 'Business'], ['market', 'Market'], ['orders', open ? `Orders (${open})` : 'Orders'], ['town', 'Town']];
+  return tabs.map(([id, label]) => `<button class="${app.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}">${label}</button>`).join('');
+}
+
 export function panelHtml(app) {
   if (app.scene === 'interior') return interiorPanel(app);
   const s = app.state;
@@ -31,14 +39,15 @@ export function panelHtml(app) {
   if (s.player.gameOver) parts.push(`<section class="card bad"><h2>Game over</h2><p>You went bankrupt. Start a new game from the Game section below.</p></section>`);
   if (app.placing) parts.push(placingCard(app));
   if (app.selectedBuildingId) parts.push(selectedCard(app));
-  parts.push(businessCard(app));
-  parts.push(marketCard(app));
-  parts.push(noticeCard(app));
-  parts.push(boardCard(app));
-  parts.push(ledgerCard(app));
-  parts.push(townCard(app));
-  parts.push(logCard(app));
-  parts.push(gameCard(app));
+  const tab = (html, t) => html.replace('<section ', `<section data-tab="${t}" `);
+  parts.push(tab(businessCard(app), 'you'));
+  parts.push(tab(ledgerCard(app), 'you'));
+  parts.push(tab(marketCard(app), 'market'));
+  parts.push(tab(boardCard(app), 'market'));
+  parts.push(tab(noticeCard(app), 'orders'));
+  parts.push(tab(townCard(app), 'town'));
+  parts.push(tab(logCard(app), 'town'));
+  parts.push(tab(gameCard(app), 'town'));
   return parts.join('');
 }
 

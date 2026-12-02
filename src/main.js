@@ -3,7 +3,7 @@ import * as G from './sim/game.js';
 import { createView } from './render/view.js';
 import { drawTown, tileAtWorld, townCenterWorld } from './render/townView.js';
 import { drawInterior, interiorTileAtWorld, interiorCenterWorld } from './render/interiorView.js';
-import { headerHtml, panelHtml, esc } from './ui/panel.js';
+import { headerHtml, panelHtml, tabsHtml, esc } from './ui/panel.js';
 
 const SAVE_KEY = 'medieval-economy-game/save';
 
@@ -17,7 +17,11 @@ const app = {
   placing: null, // { label, plots, onPick(x, y) }
   tool: null, // interior: { type, rot } | { move: true, moveId?, rot } | { remove: true }
   hoverTile: null,
+  tab: 'you', // phone tab
+  pendingTap: null, // touch: first tap previews furniture, second tap places it
 };
+
+const touchFirst = window.matchMedia('(pointer: coarse)').matches;
 
 const $ = (sel) => document.querySelector(sel);
 const canvas = $('#map');
@@ -38,10 +42,12 @@ const view = createView(canvas, {
     if (changed) view.dirty = true;
     showTip(t, p);
   },
-  onClick: (w) => {
+  onClick: (w, e) => {
     if (!app.state) return;
+    tip.hidden = true;
+    const touch = e && e.pointerType === 'touch';
     if (app.scene === 'town') clickTown(tileAtWorld(w));
-    else clickInterior(interiorTileAtWorld(w));
+    else clickInterior(interiorTileAtWorld(w), touch);
   },
 });
 
@@ -75,7 +81,9 @@ function toast(msg, kind = '') {
   el.className = `toast ${kind}`;
   el.textContent = msg;
   $('#toasts').appendChild(el);
-  setTimeout(() => el.remove(), 3500);
+  const box = $('#toasts');
+  while (box.children.length > 2) box.firstChild.remove();
+  setTimeout(() => el.remove(), 3000);
 }
 
 function result(r, okMsg) {
@@ -123,7 +131,11 @@ function enterBuilding(bizId) {
   app.placing = null;
   const biz = G.getBusiness(app.state, bizId);
   const c = interiorCenterWorld(biz.interior);
-  view.setZoom(Math.max(3, view.zoom));
+  // Fit the whole room on screen, whatever the screen size.
+  const r = canvas.getBoundingClientRect();
+  const artW = (biz.interior.w + biz.interior.h) * 16 + 24;
+  const artH = (biz.interior.w + biz.interior.h) * 8 + 60;
+  view.setZoom(Math.max(1, Math.min(4, Math.floor(Math.min(r.width / artW, r.height / artH)))));
   view.center(c.x, c.y - 10);
   render();
   $('#side').scrollTop = 0;
@@ -141,7 +153,7 @@ function exitBuilding() {
 
 // ---------- Interior ----------
 
-function clickInterior(t) {
+function clickInterior(t, touch = false) {
   const biz = G.getBusiness(app.state, app.interiorBizId);
   const tool = app.tool;
   const at = biz.interior.items.find((i) => {
@@ -151,6 +163,18 @@ function clickInterior(t) {
   if (!tool || biz.owner !== 'player') {
     app.selectedItemId = at ? at.id : null;
     return render();
+  }
+  const placing = (tool.type && !tool.moveId) || (tool.move && tool.moveId);
+  if (touch && placing) {
+    // On a touchscreen there is no hover, so the first tap shows where it would go.
+    const same = app.pendingTap && app.pendingTap.x === t.x && app.pendingTap.y === t.y;
+    if (!same) {
+      app.pendingTap = t;
+      app.hoverTile = t;
+      view.dirty = true;
+      return;
+    }
+    app.pendingTap = null;
   }
   if (tool.type && !tool.moveId) return result(G.placeInteriorItem(app.state, biz.id, tool.type, t.x, t.y, tool.rot));
   if (tool.remove) {
@@ -199,6 +223,7 @@ const actions = {
   buy: (d) => result(G.buy(app.state, focusBiz().id, d.g, Number(d.q))),
   sell: (d) => result(G.sell(app.state, focusBiz().id, d.g, Number(d.q))),
   focus: (d) => { app.focusId = Number(d.id); render(); },
+  tab: (d) => { app.tab = d.t; render(); $('#side').scrollTop = 0; },
   enter: (d) => enterBuilding(Number(d.id)),
   exit: () => exitBuilding(),
   deselect: () => { app.selectedBuildingId = null; render(); },
@@ -218,7 +243,7 @@ const actions = {
       result(G.commissionWorkshop(app.state, trade, x, y), 'Workshop ordered. It is on the notice board for the builder.');
     });
   },
-  tool: (d) => { app.tool = { type: d.t, rot: 0 }; render(); },
+  tool: (d) => { app.tool = { type: d.t, rot: 0 }; app.pendingTap = null; render(); if (touchFirst) toast('Tap the floor to preview, then tap again to place.'); },
   toolMove: () => { app.tool = { move: true, rot: 0 }; render(); },
   toolRemove: () => { app.tool = { remove: true }; render(); },
   toolNone: () => { app.tool = null; render(); },
@@ -281,10 +306,13 @@ function render() {
   const side = $('#side');
   const scroll = side.scrollTop;
   side.innerHTML = panelHtml(app);
+  side.dataset.tab = app.tab;
   side.scrollTop = scroll;
+  $('#tabs').innerHTML = tabsHtml(app);
+  $('#tabs').hidden = app.scene === 'interior';
   $('#sceneLabel').textContent = app.scene === 'interior'
     ? `Inside: ${G.getBusiness(app.state, app.interiorBizId).name}`
-    : app.placing ? 'Choose a plot' : 'Click a building to go inside. Drag to move, scroll to zoom.';
+    : app.placing ? 'Choose a plot' : touchFirst ? 'Tap a building to go inside. Drag to move, pinch to zoom.' : 'Click a building to go inside. Drag to move, scroll to zoom.';
   view.dirty = true;
 }
 

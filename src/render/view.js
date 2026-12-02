@@ -46,30 +46,61 @@ export function createView(canvas, { onClick, onHover, draw }) {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
+  // Pointers currently down, for drag (one finger or mouse) and pinch (two fingers).
+  const pointers = new Map();
+  let pinch = null;
+  const dist = () => {
+    const [a, b] = [...pointers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
-    drag = { start: local(e), cam: { ...view.cam }, moved: false };
+    pointers.set(e.pointerId, local(e));
+    if (pointers.size === 2) {
+      drag = null;
+      pinch = { base: dist() };
+    } else if (pointers.size === 1) {
+      drag = { start: local(e), cam: { ...view.cam }, moved: false, touch: e.pointerType === 'touch' };
+    }
   });
   canvas.addEventListener('pointermove', (e) => {
     const p = local(e);
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
+    if (pinch && pointers.size === 2) {
+      // Pixel art keeps whole-number zoom steps, so a pinch steps once it has moved far enough.
+      const r = dist() / pinch.base;
+      if (r > 1.3 && view.zoom < 5) { view.setZoom(view.zoom + 1); pinch.base = dist(); }
+      else if (r < 0.77 && view.zoom > 1) { view.setZoom(view.zoom - 1); pinch.base = dist(); }
+      return;
+    }
     if (drag) {
       const dx = p.x - drag.start.x;
       const dy = p.y - drag.start.y;
-      if (Math.abs(dx) + Math.abs(dy) > 5) drag.moved = true;
+      if (Math.abs(dx) + Math.abs(dy) > (drag.touch ? 12 : 5)) drag.moved = true;
       if (drag.moved) {
         view.cam.x = drag.cam.x - dx / view.zoom;
         view.cam.y = drag.cam.y - dy / view.zoom;
         view.dirty = true;
       }
     }
-    onHover?.(view.toWorld(p.x, p.y), p);
+    if (e.pointerType !== 'touch') onHover?.(view.toWorld(p.x, p.y), p);
   });
-  canvas.addEventListener('pointerup', (e) => {
+  const up = (e) => {
     const p = local(e);
-    if (drag && !drag.moved) onClick?.(view.toWorld(p.x, p.y), e);
-    drag = null;
-  });
-  canvas.addEventListener('pointerleave', () => onHover?.(null));
+    if (drag && !drag.moved && !pinch && e.type === 'pointerup') onClick?.(view.toWorld(p.x, p.y), e);
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) drag = null;
+    else if (pointers.size === 1) {
+      // One finger left after a pinch: carry on as a drag from here, without a tap.
+      const [rest] = [...pointers.values()];
+      drag = { start: rest, cam: { ...view.cam }, moved: true, touch: true };
+    }
+  };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') onHover?.(null); });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     view.setZoom(view.zoom + (e.deltaY < 0 ? 1 : -1));
