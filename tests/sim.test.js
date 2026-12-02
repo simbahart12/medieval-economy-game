@@ -190,7 +190,7 @@ test('version 1 saves load and get a quarry', () => {
   run(loaded, 5);
 });
 
-test('every resource stays a whole number', () => {
+test('every resource and coin amount stays a whole number', () => {
   for (const trade of G.TRADE_ORDER) {
     const s = G.newGame({ trade, seed: 21 });
     for (let d = 0; d < 60; d++) {
@@ -199,6 +199,10 @@ test('every resource stays a whole number', () => {
       for (const b of s.businesses) for (const [g, q] of Object.entries(b.stock)) assert.ok(Number.isInteger(q), `${trade} day ${d}: ${b.name} has ${q} ${g}`);
       for (const [g, m] of Object.entries(s.market.goods)) assert.ok(Number.isInteger(m.stock), `${trade} day ${d}: market has ${m.stock} ${g}`);
       for (const b of s.businesses) if (b.quarry) for (const n of b.quarry.left) assert.ok(Number.isInteger(n));
+      assert.ok(Number.isInteger(s.player.coin), `${trade} day ${d}: player coin ${s.player.coin}`);
+      for (const b of s.businesses) assert.ok(Number.isInteger(b.coin) && Number.isInteger(b.wagesOwed), `${trade} day ${d}: ${b.name} coin ${b.coin}`);
+      for (const [g, m] of Object.entries(s.market.goods)) assert.ok(Number.isInteger(m.price) && Number.isInteger(G.sellPrice(s, g, s.businesses[0])), `${trade} day ${d}: ${g} price ${m.price}`);
+      for (const b of s.businesses) for (const l of b.ledger.last) assert.ok(Number.isInteger(l.amount), `${trade} day ${d}: ledger ${l.label} ${l.amount}`);
     }
   }
 });

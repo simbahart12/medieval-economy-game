@@ -1,7 +1,6 @@
 // Coin, storage and ledger helpers shared by every business.
 // Player businesses share one purse (state.player.coin); NPC businesses each have their own.
 import { TRADES } from './data.js';
-import { round1 } from './rng.js';
 import { interiorStats } from './interior.js';
 
 export function getCoin(state, biz) {
@@ -9,13 +8,13 @@ export function getCoin(state, biz) {
 }
 
 export function addCoin(state, biz, amount, label) {
-  amount = round1(amount);
-  if (biz.owner === 'player') state.player.coin = round1(state.player.coin + amount);
-  else biz.coin = round1(biz.coin + amount);
-  biz.weekNet = round1((biz.weekNet || 0) + amount);
+  amount = Math.round(amount); // coin is whole: .5 rounds up
+  if (biz.owner === 'player') state.player.coin += amount;
+  else biz.coin += amount;
+  biz.weekNet = (biz.weekNet || 0) + amount;
   if (label) {
     const line = biz.ledger.current.find((l) => l.label === label);
-    if (line) line.amount = round1(line.amount + amount);
+    if (line) line.amount += amount;
     else biz.ledger.current.push({ label, amount });
   }
 }

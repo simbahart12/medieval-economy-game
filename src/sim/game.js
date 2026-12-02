@@ -422,15 +422,32 @@ export function saveToJson(state) {
 export function loadFromJson(json) {
   const s = JSON.parse(json);
   if (s && s.version === 1) migrateV1(s);
+  if (s && s.version === SAVE_VERSION) wholeCoins(s);
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
+}
+
+// Saves from before coin was whole: round purses, prices and ledgers.
+function wholeCoins(s) {
+  s.player.coin = Math.round(s.player.coin);
+  for (const b of s.businesses) {
+    b.coin = Math.round(b.coin);
+    b.wagesOwed = Math.round(b.wagesOwed);
+    b.weekNet = Math.round(b.weekNet || 0);
+    for (const l of [...b.ledger.current, ...b.ledger.last]) l.amount = Math.round(l.amount);
+  }
+  for (const m of Object.values(s.market.goods)) {
+    if (m.exact == null) m.exact = m.price;
+    m.price = Math.max(1, Math.round(m.price));
+    m.prevPrice = Math.round(m.prevPrice);
+  }
 }
 
 // Version 1 had one stone grade and no crew, layers or contracts.
 function migrateV1(s) {
   for (const g of ['goodstone', 'finestone']) {
     const d = GOODS[g];
-    s.market.goods[g] = { stock: d.target, price: d.base, prevPrice: d.base, history: [d.base], sold: 0, bought: 0, used: 0, imported: 0, exported: 0 };
+    s.market.goods[g] = { stock: d.target, price: d.base, exact: d.base, prevPrice: d.base, history: [d.base], sold: 0, bought: 0, used: 0, imported: 0, exported: 0 };
   }
   s.player.reputation = QUARRY.startRep;
   s.contracts = [];
