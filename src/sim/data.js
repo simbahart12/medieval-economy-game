@@ -3,18 +3,26 @@
 // (as a JSON or GDScript dictionary) without changes.
 
 export const GOODS = {
-  stone: { name: 'Raw stone', short: 'Stone', base: 3, target: 60 },
+  // resource + quality: goods that are grades of one material show as "Stone (Rough)" etc.
+  stone: { name: 'Stone (Rough)', short: 'Stone (Rough)', resource: 'Stone', quality: 'Rough', base: 3, target: 60 },
+  goodstone: { name: 'Stone (Good)', short: 'Stone (Good)', resource: 'Stone', quality: 'Good', base: 7, target: 30 },
+  finestone: { name: 'Stone (Fine)', short: 'Stone (Fine)', resource: 'Stone', quality: 'Fine', base: 18, target: 12 },
   log: { name: 'Logs', short: 'Logs', base: 4, target: 60 },
   block: { name: 'Cut stone blocks', short: 'Blocks', base: 10, target: 40 },
   plank: { name: 'Planks', short: 'Planks', base: 5, target: 80 },
   beam: { name: 'Beams', short: 'Beams', base: 12, target: 30 },
   door: { name: 'Doors and shutters', short: 'Doors', base: 25, target: 10 },
 };
-export const GOOD_ORDER = ['stone', 'log', 'block', 'plank', 'beam', 'door'];
+// How a good reads inside a sentence: graded goods keep "Stone (Good)", others go lower case.
+export function goodName(id) {
+  return GOODS[id].quality ? GOODS[id].short : GOODS[id].short.toLowerCase();
+}
+export const GOOD_ORDER = ['stone', 'goodstone', 'finestone', 'log', 'block', 'plank', 'beam', 'door'];
 
 // labor = worker-labor points one batch takes.
 export const RECIPES = {
   block: { name: 'Cut stone block', inputs: { stone: 2 }, outputs: { block: 1 }, labor: 1 },
+  block2: { name: 'Block from Stone (Good)', inputs: { goodstone: 1 }, outputs: { block: 1 }, labor: 1 },
   plank: { name: 'Planks (2)', inputs: { log: 1 }, outputs: { plank: 2 }, labor: 2 },
   beam: { name: 'Beam', inputs: { log: 2 }, outputs: { beam: 1 }, labor: 2 },
   door: { name: 'Door or shutter', inputs: { plank: 4 }, outputs: { door: 1 }, labor: 2 },
@@ -24,9 +32,9 @@ export const RECIPES = {
 // kind: extract (makes goods from land), craft (turns goods into goods), build (fills building orders).
 export const TRADES = {
   miner: {
-    name: 'Miner', site: 'Quarry', kind: 'extract', yieldPerWorker: { stone: 3 },
-    outputs: ['stone'], startWorkers: 3, baseStorage: 30, stationName: 'Quarry winch',
-    blurb: 'Dig raw stone from the quarry pit and sell it. Stone only for now.',
+    name: 'Miner', site: 'Quarry', kind: 'extract', quarry: true,
+    outputs: ['stone', 'goodstone', 'finestone'], startWorkers: 3, baseStorage: 30, stationName: 'Quarry winch',
+    blurb: 'Dig stone from the quarry pit, go deeper for better grades, train your crew and fill contracts.',
   },
   lumber: {
     name: 'Lumber camp', site: 'Lumber camp', kind: 'extract', yieldPerWorker: { log: 3 },
@@ -34,7 +42,7 @@ export const TRADES = {
     blurb: 'Fell trees and sell logs to the woodworkers.',
   },
   stoneworker: {
-    name: 'Stoneworker', site: 'Mason yard', kind: 'craft', recipes: ['block'], laborPerWorker: 2,
+    name: 'Stoneworker', site: 'Mason yard', kind: 'craft', recipes: ['block', 'block2'], laborPerWorker: 2,
     outputs: ['block'], startWorkers: 2, defaultPlan: { block: 4 }, baseStorage: 30, stationName: "Mason's bench",
     blurb: 'Buy raw stone and cut it into blocks for the builders.',
   },
@@ -110,7 +118,7 @@ export const CONFIG = {
   townhouseMinPop: 30,
   townhouseChance: 0.35,
   popGrowthChance: 0.5, // chance per day a settler arrives when homes are free
-  townUsePer10Pop: { stone: 1, log: 1, block: 1, plank: 1 }, // daily household use
+  townUsePer10Pop: { stone: 1, goodstone: 0.4, finestone: 0.15, log: 1, block: 1, plank: 1 }, // daily household use
   marketSpread: 0.9, // sellers get this share of the market price
   priceElasticity: 0.6,
   priceMin: 0.4,
@@ -121,6 +129,73 @@ export const CONFIG = {
   maxAppealBonus: 20, // appeal points = % sale price bonus, capped
   ownershipUnlocks: [1500, 4000, 9000], // net worth needed to own a 2nd, 3rd, 4th building
   bankruptDays: 30, // days in debt before you lose
+};
+
+// The quarry (miner role). All numbers are first guesses for tuning.
+export const QUARRY = {
+  digRate: 3, // stone per novice worker per day on the surface
+  scrapYield: 0.25, // output share from a worked-out layer (rough stone only)
+  // mix = share of rough, good, fine stone. yield = hauling speed. digWork = worker-days to reach it.
+  layers: [
+    { name: 'Surface shelf', stone: 500, mix: [0.85, 0.15, 0], yield: 1, digWork: 0, digCost: 0 },
+    { name: 'Grey bed', stone: 900, mix: [0.6, 0.33, 0.07], yield: 0.9, digWork: 40, digCost: 120 },
+    { name: 'Blue seam', stone: 1400, mix: [0.4, 0.42, 0.18], yield: 0.8, digWork: 70, digCost: 300 },
+    { name: 'Deep marble', stone: 2200, mix: [0.25, 0.4, 0.35], yield: 0.7, digWork: 110, digCost: 700 },
+  ],
+  // xp = days worked. yield = output multiplier. eye = share of rough stone turned into better finds.
+  levels: [
+    { name: 'Novice', xp: 0, yield: 1, eye: 0 },
+    { name: 'Hand', xp: 20, yield: 1.15, eye: 0.05 },
+    { name: 'Skilled', xp: 60, yield: 1.3, eye: 0.1 },
+    { name: 'Master', xp: 140, yield: 1.5, eye: 0.18 },
+  ],
+  experiencedHireChance: 0.25,
+  mentorXp: 1.5, // novices and hands learn faster with a master on the crew
+  trainCost: 20,
+  trainXp: 10,
+  startMorale: 65,
+  moraleMin: 0.75, // output multiplier at 0 morale
+  moraleMax: 1.1, // and at 100
+  moraleDrift: 0.2, // share of the gap to the target closed each day
+  pay: {
+    low: { name: 'Low', wage: 2, morale: 35 },
+    fair: { name: 'Fair', wage: 3, morale: 60 },
+    good: { name: 'Good', wage: 4, morale: 80 },
+  },
+  restDayMorale: 15,
+  digMorale: -5,
+  aleCost: 2, // per worker
+  aleMorale: 12,
+  aleEveryDays: 7,
+  quitBelow: 25,
+  quitChance: 0.1,
+  poachBelow: 50, // skilled or better workers below this morale may be lured away at week end
+  poachChance: 0.3,
+  // Contracts
+  maxOffers: 3,
+  maxActive: 3,
+  offerEvery: 3,
+  offerDays: 5,
+  contractDays: [8, 15],
+  contractQty: { stone: [30, 60], goodstone: [12, 30], finestone: [4, 12] },
+  contractPremium: 1.4, // pay = qty x base price x this, plus reputation bonus
+  repPremiumDiv: 250, // +0.4 at 100 reputation
+  startRep: 20,
+  repGain: 4,
+  repLoss: 8,
+  failPayShare: 0.6,
+  repTiers: [
+    { min: 0, name: 'Unknown' }, { min: 20, name: 'Known' }, { min: 40, name: 'Trusted' }, { min: 70, name: 'Renowned' },
+  ],
+  clients: [
+    { name: 'Widow Hale', note: 'a garden wall', goods: ['stone'] },
+    { name: 'The town watch', note: 'rebuilding the well', goods: ['stone', 'goodstone'] },
+    { name: 'Brother Anselm', note: 'chapel repairs', goods: ['goodstone', 'finestone'] },
+    { name: 'The miller', note: 'a new millstone bed', goods: ['goodstone'] },
+    { name: 'A sculptor from the city', note: 'a statue for the square', goods: ['finestone'], minRep: 30 },
+    { name: "The lord's steward", note: 'a new gatehouse', goods: ['goodstone', 'finestone'], minRep: 45 },
+  ],
+  minerNames: ['Garth', 'Mabel', 'Ulf', 'Brenna', 'Odo', 'Nell', 'Piers', 'Ysolde', 'Tam', 'Ingrid', 'Royce', 'Hett', 'Corin', 'Wyn', 'Dagny', 'Fenn'],
 };
 
 export const NPC_NAMES = [

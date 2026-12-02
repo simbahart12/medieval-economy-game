@@ -1,0 +1,387 @@
+// The quarry: pit layers, stone grades, the mining crew, and stone contracts.
+// Pure rules on the state object, like the rest of src/sim.
+import { QUARRY, GOODS, CONFIG, NPC_NAMES, goodName } from './data.js';
+import { rngNext, rngInt, round1, clamp } from './rng.js';
+import { addCoin, getCoin, freeSpace } from './accounts.js';
+
+const GRADES = ['stone', 'goodstone', 'finestone'];
+
+// ---------- Setup ----------
+
+export function initQuarry(state, biz) {
+  biz.quarry = {
+    layer: 0, // deepest layer reached
+    face: 0, // layer the crew is working
+    left: QUARRY.layers.map((l) => l.stone),
+    dig: null, // { target, done } while a shaft is being sunk
+  };
+  biz.pay = 'fair';
+  biz.restDay = false;
+  biz.lastAle = -99;
+  biz.crew = [];
+  for (let i = 0; i < biz.workers; i++) biz.crew.push(newMiner(state, i === 0 ? QUARRY.levels[1].xp : 0));
+}
+
+export function newMiner(state, xp = null) {
+  if (xp == null) xp = rngNext(state) < QUARRY.experiencedHireChance ? QUARRY.levels[1].xp + rngInt(state, 15) : 0;
+  const used = new Set(state.businesses.flatMap((b) => (b.crew || []).map((c) => c.name)));
+  const pool = QUARRY.minerNames.filter((n) => !used.has(n));
+  const name = pool.length ? pool[rngInt(state, pool.length)] : `${NPC_NAMES[rngInt(state, NPC_NAMES.length)]} ${state.nextId}`;
+  return { id: state.nextId++, name, xp, morale: QUARRY.startMorale, job: 'quarry', trainedDay: -99 };
+}
+
+// Keep the crew list in step with the worker count (hiring, firing, NPC staffing).
+export function addWorker(state, biz) {
+  biz.workers++;
+  if (biz.crew) biz.crew.push(newMiner(state));
+}
+
+export function removeWorker(biz, workerId = null) {
+  if (biz.workers <= 0) return null;
+  biz.workers--;
+  if (!biz.crew || !biz.crew.length) return null;
+  let i = biz.crew.findIndex((c) => c.id === workerId);
+  if (i < 0) {
+    // Let go the least experienced by default.
+    i = 0;
+    biz.crew.forEach((c, j) => { if (c.xp < biz.crew[i].xp) i = j; });
+  }
+  return biz.crew.splice(i, 1)[0];
+}
+
+// ---------- Crew ----------
+
+export function levelOf(xp) {
+  let lv = 0;
+  QUARRY.levels.forEach((l, i) => { if (xp >= l.xp) lv = i; });
+  return lv;
+}
+
+export function levelInfo(worker) {
+  const lv = levelOf(worker.xp);
+  const next = QUARRY.levels[lv + 1];
+  return { lv, ...QUARRY.levels[lv], toNext: next ? next.xp - worker.xp : null };
+}
+
+export function moraleMult(m) {
+  return QUARRY.moraleMin + (QUARRY.moraleMax - QUARRY.moraleMin) * (m / 100);
+}
+
+export function moraleWord(m) {
+  if (m >= 80) return 'Cheerful';
+  if (m >= 60) return 'Content';
+  if (m >= 40) return 'Grumbling';
+  if (m >= 25) return 'Unhappy';
+  return 'Ready to quit';
+}
+
+export function dailyWage(biz) {
+  if (!biz.crew) return biz.workers * CONFIG.wagePerDay;
+  return biz.workers * QUARRY.pay[biz.pay].wage;
+}
+
+export function moraleTarget(biz, worker) {
+  let t = QUARRY.pay[biz.pay].morale;
+  if (biz.restDay) t += QUARRY.restDayMorale;
+  if (worker.job === 'dig') t += QUARRY.digMorale;
+  return clamp(t, 0, 100);
+}
+
+function workerOutput(worker) {
+  return levelInfo(worker).yield * moraleMult(worker.morale);
+}
+
+// ---------- The pit ----------
+
+export function faceInfo(biz) {
+  const q = biz.quarry;
+  const layer = QUARRY.layers[q.face];
+  const exhausted = q.left[q.face] <= 0;
+  return { layer, exhausted, left: Math.max(0, Math.round(q.left[q.face])), mix: exhausted ? [1, 0, 0] : layer.mix };
+}
+
+// Grade mix for one worker: skill turns some rough stone into better finds.
+function workerMix(biz, worker) {
+  const [r, g, f] = faceInfo(biz).mix;
+  if (faceInfo(biz).exhausted) return [1, 0, 0];
+  const shift = r * levelInfo(worker).eye;
+  return [r - shift, g + shift * 0.7, f + shift * 0.3];
+}
+
+// Expected stone today, per grade (before storage limits).
+export function quarryForecast(state, biz) {
+  const out = { stone: 0, goodstone: 0, finestone: 0 };
+  const info = faceInfo(biz);
+  const base = QUARRY.digRate * info.layer.yield * (info.exhausted ? QUARRY.scrapYield : 1);
+  for (const w of biz.crew) {
+    if (w.job !== 'quarry') continue;
+    const n = base * workerOutput(w);
+    const mix = workerMix(biz, w);
+    GRADES.forEach((g, i) => { out[g] += n * mix[i]; });
+  }
+  return out;
+}
+
+export function isRestDay(state, biz) {
+  return biz.restDay && (state.day - 1) % CONFIG.daysPerWeek === CONFIG.daysPerWeek - 1;
+}
+
+export function runQuarry(state, biz, note) {
+  const q = biz.quarry;
+  const rep = biz.report;
+  if (isRestDay(state, biz)) {
+    rep.note = 'Rest day: the crew is off';
+  } else {
+    // Quarrying
+    const fc = quarryForecast(state, biz);
+    // Resources are whole numbers: round to nearest, .5 rounds up.
+    const made = {};
+    for (const g of GRADES) made[g] = Math.round(fc[g]);
+    // Storage: keep the most valuable stone first.
+    let space = freeSpace(biz);
+    let lost = 0;
+    for (const g of ['finestone', 'goodstone', 'stone']) {
+      const keep = Math.min(made[g], space);
+      lost += made[g] - keep;
+      space -= keep;
+      if (keep > 0) {
+        biz.stock[g] = (biz.stock[g] || 0) + keep;
+        note(rep, true, g, keep);
+      }
+    }
+    const total = GRADES.reduce((a, g) => a + made[g], 0) - lost;
+    const wasEmpty = q.left[q.face] <= 0;
+    q.left[q.face] = Math.max(0, q.left[q.face] - total);
+    if (lost > 0) rep.note = 'Storage full: some stone was left in the pit';
+    if (!wasEmpty && q.left[q.face] <= 0 && biz.owner === 'player') {
+      addLog(state, `The ${QUARRY.layers[q.face].name.toLowerCase()} is worked out. Only scraps of rough stone are left there. Dig deeper or switch faces.`, 'bad');
+    }
+
+    // Sinking the shaft
+    if (q.dig) {
+      let work = 0;
+      for (const w of biz.crew) if (w.job === 'dig') work += workerOutput(w);
+      q.dig.done = round1(q.dig.done + work);
+      const need = QUARRY.layers[q.dig.target].digWork;
+      if (q.dig.done >= need) {
+        q.layer = q.dig.target;
+        q.face = q.layer;
+        q.dig = null;
+        for (const w of biz.crew) w.job = 'quarry';
+        if (biz.owner === 'player') addLog(state, `Your crew broke through to the ${QUARRY.layers[q.layer].name.toLowerCase()}. Better stone, but slower hauling.`, 'good');
+      }
+    }
+    // Experience
+    const hasMaster = biz.crew.some((w) => levelOf(w.xp) >= QUARRY.levels.length - 1);
+    for (const w of biz.crew) {
+      const before = levelOf(w.xp);
+      w.xp = round1(w.xp + (hasMaster && before < 2 ? QUARRY.mentorXp : 1));
+      const after = levelOf(w.xp);
+      if (after > before && biz.owner === 'player') addLog(state, `${w.name} is now a ${QUARRY.levels[after].name.toLowerCase()} miner.`, 'good');
+    }
+  }
+  // Morale drifts toward what the pay and conditions deserve.
+  for (const w of biz.crew) {
+    const t = moraleTarget(biz, w);
+    w.morale = round1(clamp(w.morale + (t - w.morale) * QUARRY.moraleDrift, 0, 100));
+  }
+  crewLeaves(state, biz);
+}
+
+function crewLeaves(state, biz) {
+  const weekEnd = state.day % CONFIG.daysPerWeek === 0;
+  for (const w of [...biz.crew]) {
+    let why = null;
+    if (w.morale < QUARRY.quitBelow && rngNext(state) < QUARRY.quitChance) why = 'quit, fed up with the work';
+    else if (weekEnd && levelOf(w.xp) >= 2 && w.morale < QUARRY.poachBelow && rngNext(state) < QUARRY.poachChance) {
+      why = 'was lured away by a quarry in the next valley';
+    }
+    if (why) {
+      removeWorker(biz, w.id);
+      if (biz.owner === 'player') addLog(state, `${w.name} (${QUARRY.levels[levelOf(w.xp)].name.toLowerCase()}) ${why}.`, 'bad');
+    }
+  }
+}
+
+// NPC quarries keep going: when their face runs dry they move down for free.
+export function npcQuarry(biz) {
+  const q = biz.quarry;
+  if (q.left[q.face] <= 0 && q.layer < QUARRY.layers.length - 1) {
+    q.layer++;
+    q.face = q.layer;
+  }
+}
+
+// ---------- Player actions on the quarry ----------
+
+export function startDig(state, biz) {
+  const q = biz.quarry;
+  if (q.dig) return { ok: false, reason: 'Already digging' };
+  const target = q.layer + 1;
+  const layer = QUARRY.layers[target];
+  if (!layer) return { ok: false, reason: 'You have reached the bottom of the pit' };
+  if (getCoin(state, biz) < layer.digCost) return { ok: false, reason: `Needs ${layer.digCost} coin for timber, rope and tools` };
+  addCoin(state, biz, -layer.digCost, 'Digging deeper');
+  q.dig = { target, done: 0 };
+  return { ok: true };
+}
+
+export function setFace(biz, face) {
+  const q = biz.quarry;
+  if (face < 0 || face > q.layer) return { ok: false, reason: 'You have not dug down that far' };
+  q.face = face;
+  return { ok: true };
+}
+
+export function setJob(biz, workerId, job) {
+  const w = biz.crew.find((c) => c.id === workerId);
+  if (!w) return { ok: false, reason: 'No such worker' };
+  if (job === 'dig' && !biz.quarry.dig) return { ok: false, reason: 'Start digging deeper first' };
+  w.job = job === 'dig' ? 'dig' : 'quarry';
+  return { ok: true };
+}
+
+export function setPay(biz, level) {
+  if (!QUARRY.pay[level]) return { ok: false };
+  biz.pay = level;
+  return { ok: true };
+}
+
+export function standAle(state, biz) {
+  const wait = QUARRY.aleEveryDays - (state.day - biz.lastAle);
+  if (wait > 0) return { ok: false, reason: `The crew had ale recently. Try again in ${wait} day${wait === 1 ? '' : 's'}.` };
+  if (!biz.workers) return { ok: false, reason: 'Nobody to drink it' };
+  const cost = biz.workers * QUARRY.aleCost;
+  if (getCoin(state, biz) < cost) return { ok: false, reason: `Needs ${cost} coin` };
+  addCoin(state, biz, -cost, 'Ale for the crew');
+  biz.lastAle = state.day;
+  for (const w of biz.crew) w.morale = Math.min(100, w.morale + QUARRY.aleMorale);
+  return { ok: true, cost };
+}
+
+export function trainWorker(state, biz, workerId) {
+  const w = biz.crew.find((c) => c.id === workerId);
+  if (!w) return { ok: false, reason: 'No such worker' };
+  if (levelOf(w.xp) >= QUARRY.levels.length - 1) return { ok: false, reason: `${w.name} is already a master` };
+  const wait = CONFIG.daysPerWeek - (state.day - w.trainedDay);
+  if (wait > 0) return { ok: false, reason: `${w.name} trained recently. Again in ${wait} day${wait === 1 ? '' : 's'}.` };
+  if (getCoin(state, biz) < QUARRY.trainCost) return { ok: false, reason: `Training costs ${QUARRY.trainCost} coin` };
+  addCoin(state, biz, -QUARRY.trainCost, 'Training');
+  w.trainedDay = state.day;
+  w.xp += QUARRY.trainXp;
+  return { ok: true };
+}
+
+// ---------- Contracts ----------
+
+export function repTier(rep) {
+  let t = QUARRY.repTiers[0];
+  for (const x of QUARRY.repTiers) if (rep >= x.min) t = x;
+  return t;
+}
+
+export function contractReserve(state) {
+  const need = {};
+  for (const c of state.contracts || []) {
+    if (c.status === 'active') need[c.good] = (need[c.good] || 0) + c.qty - c.delivered;
+  }
+  return need;
+}
+
+function offerContract(state) {
+  const rep = state.player.reputation;
+  const clients = QUARRY.clients.filter((c) => rep >= (c.minRep || 0));
+  const cl = clients[rngInt(state, clients.length)];
+  const good = cl.goods[rngInt(state, cl.goods.length)];
+  const [lo, hi] = QUARRY.contractQty[good];
+  const scale = 1 + rep / 100;
+  const qty = Math.round((lo + rngInt(state, hi - lo + 1)) * scale);
+  const days = QUARRY.contractDays[0] + rngInt(state, QUARRY.contractDays[1] - QUARRY.contractDays[0] + 1);
+  const premium = QUARRY.contractPremium + rep / QUARRY.repPremiumDiv;
+  const pay = Math.round(qty * GOODS[good].base * premium);
+  const c = {
+    id: state.nextId++, client: cl.name, note: cl.note, good, qty, delivered: 0,
+    days, pay, posted: state.day, due: null, status: 'offer',
+  };
+  state.contracts.push(c);
+  return c;
+}
+
+export function contractsDaily(state, miner) {
+  const list = state.contracts;
+  // Offers go stale.
+  for (const c of list) {
+    if (c.status === 'offer' && state.day - c.posted >= QUARRY.offerDays) c.status = 'expired';
+  }
+  // Deliver from stock toward active contracts, oldest first.
+  if (miner) for (const c of list) {
+    if (c.status !== 'active') continue;
+    const n = Math.min(miner.stock[c.good] || 0, c.qty - c.delivered);
+    if (n > 0) {
+      miner.stock[c.good] -= n;
+      c.delivered += n;
+    }
+    if (c.delivered >= c.qty) finishContract(state, miner, c);
+  }
+  // Deadlines.
+  for (const c of list) {
+    if (c.status === 'active' && state.day >= c.due) failContract(state, miner, c);
+  }
+  // New offers.
+  const offers = list.filter((c) => c.status === 'offer').length;
+  if (offers < QUARRY.maxOffers && state.day % QUARRY.offerEvery === 0) {
+    const c = offerContract(state);
+    addLog(state, `${c.client} wants ${c.qty} ${goodName(c.good)} for ${c.note}. Pays ${c.pay} coin.`);
+  }
+  // Keep the list short.
+  state.contracts = list.filter((c) => ['offer', 'active'].includes(c.status) || state.day - (c.closed ?? c.posted) < 10);
+}
+
+export function finishContract(state, miner, c) {
+  c.status = 'done';
+  c.closed = state.day;
+  addCoin(state, miner, c.pay, 'Contract paid');
+  const gain = QUARRY.repGain + Math.floor(c.qty * GOODS[c.good].base / 100);
+  changeRep(state, gain);
+  addLog(state, `Contract done: ${c.client} paid ${c.pay} coin for the ${goodName(c.good)}. Reputation +${gain}.`, 'good');
+}
+
+function failContract(state, miner, c) {
+  c.status = 'failed';
+  c.closed = state.day;
+  const partial = Math.round((c.pay * c.delivered / c.qty) * QUARRY.failPayShare);
+  if (partial > 0 && miner) addCoin(state, miner, partial, 'Contract (part paid)');
+  changeRep(state, -QUARRY.repLoss);
+  addLog(state, `Missed deadline: ${c.client} got ${c.delivered} of ${c.qty} ${goodName(c.good)}${partial ? ` and paid only ${partial} coin` : ''}. Reputation −${QUARRY.repLoss}.`, 'bad');
+}
+
+function changeRep(state, d) {
+  const before = repTier(state.player.reputation).name;
+  state.player.reputation = clamp(state.player.reputation + d, 0, 100);
+  const after = repTier(state.player.reputation).name;
+  if (after !== before) addLog(state, `Your quarry is now known as ${after.toLowerCase()} in town.`, d > 0 ? 'good' : 'bad');
+}
+
+export function acceptContract(state, contractId) {
+  const c = state.contracts.find((x) => x.id === contractId);
+  if (!c || c.status !== 'offer') return { ok: false, reason: 'That offer is gone' };
+  const active = state.contracts.filter((x) => x.status === 'active').length;
+  if (active >= QUARRY.maxActive) return { ok: false, reason: `You can only juggle ${QUARRY.maxActive} contracts at once` };
+  c.status = 'active';
+  c.due = state.day + c.days;
+  return { ok: true };
+}
+
+export function declineContract(state, contractId) {
+  const c = state.contracts.find((x) => x.id === contractId);
+  if (!c || c.status !== 'offer') return { ok: false, reason: 'That offer is gone' };
+  c.status = 'expired';
+  c.closed = state.day;
+  return { ok: true };
+}
+
+// The log lives in construction.js, which imports business.js; a local copy avoids an import loop.
+function addLog(state, text, kind = 'info') {
+  state.log.unshift({ day: state.day, text, kind });
+  if (state.log.length > 80) state.log.length = 80;
+}

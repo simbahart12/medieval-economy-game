@@ -1,6 +1,6 @@
 // One shared town market. Prices float with stock: low stock, high price.
-import { GOODS, GOOD_ORDER, CONFIG } from './data.js';
-import { round1, clamp } from './rng.js';
+import { GOODS, GOOD_ORDER, CONFIG, goodName } from './data.js';
+import { clamp } from './rng.js';
 import { appealBonus } from './interior.js';
 import { addCoin, freeSpace, getCoin } from './accounts.js';
 
@@ -9,7 +9,7 @@ export function createMarket() {
   for (const id of GOOD_ORDER) {
     const g = GOODS[id];
     goods[id] = {
-      stock: g.target, price: g.base, prevPrice: g.base, history: [g.base],
+      stock: g.target, price: g.base, exact: g.base, prevPrice: g.base, history: [g.base],
       sold: 0, bought: 0, used: 0, imported: 0, exported: 0,
     };
   }
@@ -22,7 +22,9 @@ export function buyPrice(state, good) {
 
 export function sellPrice(state, good, biz) {
   const bonus = biz ? appealBonus(biz) : 0;
-  return round1(state.market.goods[good].price * CONFIG.marketSpread * (1 + bonus));
+  const price = state.market.goods[good].price;
+  // Selling always pays at least 1 coin less than buying.
+  return Math.max(0, Math.min(price - 1, Math.round(price * CONFIG.marketSpread * (1 + bonus))));
 }
 
 // Returns how many were bought (limited by market stock, coin and storage).
@@ -36,7 +38,7 @@ export function marketBuy(state, biz, good, qty) {
   m.stock -= n;
   m.bought += n;
   biz.stock[good] = (biz.stock[good] || 0) + n;
-  addCoin(state, biz, -n * price, `Bought ${GOODS[good].short.toLowerCase()}`);
+  addCoin(state, biz, -n * price, `Bought ${goodName(good)}`);
   return n;
 }
 
@@ -48,7 +50,7 @@ export function marketSell(state, biz, good, qty) {
   m.stock += n;
   m.sold += n;
   biz.stock[good] -= n;
-  addCoin(state, biz, n * price, `Sold ${GOODS[good].short.toLowerCase()}`);
+  addCoin(state, biz, n * price, `Sold ${goodName(good)}`);
   return n;
 }
 
@@ -78,7 +80,12 @@ export function updatePrices(state) {
     const ratio = clamp(Math.pow(g.target / Math.max(m.stock, 1), CONFIG.priceElasticity), CONFIG.priceMin, CONFIG.priceMax);
     const target = g.base * ratio;
     const s = CONFIG.priceSmoothing;
-    const next = Math.max(0.1, round1(m.price * (1 - s) + target * s));
+    // Prices drift smoothly underneath; what people pay is the whole-coin price.
+    if (m.exact == null) m.exact = m.price;
+    // Kept to 6 decimals: Math.pow can differ in the last bit between browsers,
+    // and replays of bug reports must come out the same everywhere.
+    m.exact = Math.round(Math.max(1, m.exact * (1 - s) + target * s) * 1e6) / 1e6;
+    const next = Math.round(m.exact);
     const pct = (next - m.price) / m.price;
     if (Math.abs(pct) >= CONFIG.noteThreshold) {
       notes.push({ day: state.day, good: id, pct: Math.round(pct * 100), text: priceReason(g, m, pct) });

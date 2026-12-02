@@ -155,12 +155,12 @@ function payClient(state, order, builder, amount, label) {
   if (order.client === 'player' && builder.owner === 'player') return;
   addCoin(state, builder, amount, label);
   if (order.client === 'player') {
-    state.player.coin = round1(state.player.coin - amount);
+    state.player.coin = Math.round(state.player.coin - amount);
     const first = state.businesses.find((x) => x.owner === 'player');
     if (first) {
       const l = `Paid builder for your ${BUILDING_TYPES[order.type].name.toLowerCase()}`;
       const line = first.ledger.current.find((x) => x.label === l);
-      if (line) line.amount = round1(line.amount - amount);
+      if (line) line.amount = Math.round(line.amount - amount);
       else first.ledger.current.push({ label: l, amount: -amount });
     }
   }
