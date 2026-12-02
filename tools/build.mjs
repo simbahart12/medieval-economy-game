@@ -5,6 +5,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execSync } from 'node:child_process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const order = [];
@@ -39,7 +40,10 @@ function id(file) {
 }
 
 visit(resolve(root, 'src/main.js'));
-const bundle = `(function () {\n'use strict';\nconst __m = {};\n${order.map(transform).join('\n')}\n})();`;
+let commit = 'local';
+try { commit = execSync('git rev-parse --short HEAD', { cwd: root }).toString().trim(); } catch { /* not a git checkout */ }
+const build = `${commit} ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+const bundle = `(function () {\n'use strict';\nglobalThis.GAME_BUILD = ${JSON.stringify(build)};\nconst __m = {};\n${order.map(transform).join('\n')}\n})();`;
 const css = readFileSync(resolve(root, 'style.css'), 'utf8');
 let html = readFileSync(resolve(root, 'index.html'), 'utf8');
 html = html.replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${css}</style>`);

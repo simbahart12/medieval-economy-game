@@ -22,6 +22,7 @@ export function headerHtml(app) {
     <div class="stat"><span class="lbl">Coin</span><b class="${coinCls}">${fmt(s.player.coin)}</b></div>
     <div class="stat hide-sm"><span class="lbl">Net worth</span><b>${fmt(G.netWorth(s))}</b></div>
     <div class="stat hide-sm"><span class="lbl">Town</span><b>${s.town.population} people</b></div>
+    <button class="report-btn" data-dev="openReport" title="Report a bug or suggest an idea" aria-label="Report a bug or idea">Report</button>
     <button class="primary" data-act="endDay" ${s.player.gameOver ? 'disabled' : ''} title="Space">End day</button>`;
 }
 
@@ -317,7 +318,8 @@ function logCard(app) {
 
 function gameCard() {
   return `<section class="card"><h2>Game</h2><p class="muted">The game saves in this browser at the end of every day.</p>
-    <div class="row wrap">${globalThis.NO_DOWNLOADS ? '' : '<button data-act="exportSave">Download save</button>'}<button data-act="importSave">Load save file</button><button data-act="newGame">New game</button></div></section>`;
+    <div class="row wrap">${globalThis.NO_DOWNLOADS ? '' : '<button data-act="exportSave">Download save</button>'}<button data-act="importSave">Load save file</button><button data-act="newGame">New game</button></div>
+    <div class="row wrap"><button data-dev="openReport">Report a bug or idea</button><button data-dev="openDev">Dev tools</button></div></section>`;
 }
 
 function interiorPanel(app) {

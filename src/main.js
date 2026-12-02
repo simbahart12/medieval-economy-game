@@ -4,8 +4,11 @@ import { createView } from './render/view.js';
 import { drawTown, tileAtWorld, townCenterWorld } from './render/townView.js';
 import { drawInterior, interiorTileAtWorld, interiorCenterWorld } from './render/interiorView.js';
 import { headerHtml, panelHtml, tabsHtml, esc } from './ui/panel.js';
+import * as J from './sim/journal.js';
+import { initDevTools } from './ui/devtools.js';
 
 const SAVE_KEY = 'medieval-economy-game/save';
+const JOURNAL_KEY = 'medieval-economy-game/journal';
 
 const app = {
   state: null,
@@ -19,7 +22,14 @@ const app = {
   hoverTile: null,
   tab: 'you', // phone tab
   pendingTap: null, // touch: first tap previews furniture, second tap places it
+  journal: null, // every action since the journal's start save, for replaying bug reports
+  errors: [], // script errors caught this session, attached to bug reports
 };
+
+// Every change to the game goes through here so it is recorded in the journal.
+function act(name, ...args) {
+  return J.perform(app.state, app.journal, name, args);
+}
 
 const touchFirst = window.matchMedia('(pointer: coarse)').matches;
 
@@ -176,10 +186,10 @@ function clickInterior(t, touch = false) {
     }
     app.pendingTap = null;
   }
-  if (tool.type && !tool.moveId) return result(G.placeInteriorItem(app.state, biz.id, tool.type, t.x, t.y, tool.rot));
+  if (tool.type && !tool.moveId) return result(act('placeInteriorItem', biz.id, tool.type, t.x, t.y, tool.rot));
   if (tool.remove) {
     if (!at) return;
-    return result(G.removeInteriorItem(app.state, biz.id, at.id));
+    return result(act('removeInteriorItem', biz.id, at.id));
   }
   if (tool.move) {
     if (!tool.moveId) {
@@ -187,7 +197,7 @@ function clickInterior(t, touch = false) {
       app.tool = { move: true, moveId: at.id, type: at.type, rot: at.rot };
       return render();
     }
-    const r = G.moveInteriorItem(app.state, biz.id, tool.moveId, t.x, t.y, tool.rot);
+    const r = act('moveInteriorItem', biz.id, tool.moveId, t.x, t.y, tool.rot);
     if (r.ok) app.tool = { move: true, rot: 0 };
     return result(r);
   }
@@ -210,27 +220,27 @@ function focusBiz() {
 const actions = {
   endDay() {
     const prevTop = app.state.log[0];
-    G.endDay(app.state);
+    act('endDay');
     save();
     const fresh = app.state.log.slice(0, Math.max(0, app.state.log.indexOf(prevTop)));
     const n = fresh.filter((l) => l.kind === 'good' || l.kind === 'season' || l.kind === 'bad');
     for (const l of n.slice(0, 2)) toast(l.text, l.kind === 'bad' ? 'bad' : 'good');
     render();
   },
-  hire: () => result(G.hire(app.state, focusBiz().id)),
-  fire: (d) => result(G.fire(app.state, focusBiz().id, d.w ? Number(d.w) : null)),
-  qFace: (d) => result(G.quarryFace(app.state, focusBiz().id, Number(d.i))),
-  qDig: () => result(G.quarryDig(app.state, focusBiz().id), 'Digging started. Set one or more miners to Dig.'),
-  qJob: (d) => result(G.quarryJob(app.state, focusBiz().id, Number(d.w), d.j)),
-  qPay: (d) => result(G.quarryPay(app.state, focusBiz().id, d.p)),
-  qAle: () => result(G.quarryAle(app.state, focusBiz().id), 'The crew cheers. Morale is up.'),
-  qTrain: (d) => result(G.quarryTrain(app.state, focusBiz().id, Number(d.w)), 'Training paid for.'),
-  cAccept: (d) => result(G.contractAccept(app.state, Number(d.id)), 'Contract taken.'),
-  cDecline: (d) => result(G.contractDecline(app.state, Number(d.id))),
-  cDeliver: (d) => result(G.contractDeliver(app.state, Number(d.id))),
-  plan: (d) => result(G.changePlan(app.state, focusBiz().id, d.r, Number(d.d))),
-  buy: (d) => result(G.buy(app.state, focusBiz().id, d.g, Number(d.q))),
-  sell: (d) => result(G.sell(app.state, focusBiz().id, d.g, Number(d.q))),
+  hire: () => result(act('hire', focusBiz().id)),
+  fire: (d) => result(act('fire', focusBiz().id, d.w ? Number(d.w) : null)),
+  qFace: (d) => result(act('quarryFace', focusBiz().id, Number(d.i))),
+  qDig: () => result(act('quarryDig', focusBiz().id), 'Digging started. Set one or more miners to Dig.'),
+  qJob: (d) => result(act('quarryJob', focusBiz().id, Number(d.w), d.j)),
+  qPay: (d) => result(act('quarryPay', focusBiz().id, d.p)),
+  qAle: () => result(act('quarryAle', focusBiz().id), 'The crew cheers. Morale is up.'),
+  qTrain: (d) => result(act('quarryTrain', focusBiz().id, Number(d.w)), 'Training paid for.'),
+  cAccept: (d) => result(act('contractAccept', Number(d.id)), 'Contract taken.'),
+  cDecline: (d) => result(act('contractDecline', Number(d.id))),
+  cDeliver: (d) => result(act('contractDeliver', Number(d.id))),
+  plan: (d) => result(act('changePlan', focusBiz().id, d.r, Number(d.d))),
+  buy: (d) => result(act('buy', focusBiz().id, d.g, Number(d.q))),
+  sell: (d) => result(act('sell', focusBiz().id, d.g, Number(d.q))),
   focus: (d) => { app.focusId = Number(d.id); render(); },
   tab: (d) => { app.tab = d.t; render(); $('#side').scrollTop = 0; },
   enter: (d) => enterBuilding(Number(d.id)),
@@ -241,15 +251,15 @@ const actions = {
     const order = app.state.orders.find((o) => o.id === Number(d.id));
     const builder = G.playerBusinesses(app.state).find((b) => G.TRADES[b.trade].kind === 'build');
     if (!order || !builder) return;
-    if (order.buildingId) return result(G.playerAcceptOrder(app.state, order.id, builder.id), 'Order taken.');
+    if (order.buildingId) return result(act('playerAcceptOrder', order.id, builder.id), 'Order taken.');
     startPlacing(`Where should the new ${G.BUILDING_TYPES[order.type].name.toLowerCase()} go?`, order.type, (x, y) => {
-      result(G.playerAcceptOrder(app.state, order.id, builder.id, x, y), `Order taken. You were paid a deposit of ${Math.round(order.payment * G.CONFIG.orderDeposit)} coin.`);
+      result(act('playerAcceptOrder', order.id, builder.id, x, y), `Order taken. You were paid a deposit of ${Math.round(order.payment * G.CONFIG.orderDeposit)} coin.`);
     });
   },
   commission() {
     const trade = $('#commissionTrade').value;
     startPlacing(`Where should your new ${G.TRADES[trade].site.toLowerCase()} go?`, 'workshop', (x, y) => {
-      result(G.commissionWorkshop(app.state, trade, x, y), 'Workshop ordered. It is on the notice board for the builder.');
+      result(act('commissionWorkshop', trade, x, y), 'Workshop ordered. It is on the notice board for the builder.');
     });
   },
   tool: (d) => { app.tool = { type: d.t, rot: 0 }; app.pendingTap = null; render(); if (touchFirst) toast('Tap the floor to preview, then tap again to place.'); },
@@ -292,15 +302,15 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => {
   const el = e.target;
-  if (el.dataset && el.dataset.act === 'flag') result(G.setFlag(app.state, focusBiz().id, el.dataset.f, el.checked));
+  if (el.dataset && el.dataset.act === 'flag') result(act('setFlag', focusBiz().id, el.dataset.f, el.checked));
   if (el.dataset && el.dataset.act === 'mktQ') {
     app.mktQuality = { ...(app.mktQuality || {}), [el.dataset.r]: el.value };
     render();
   }
-  if (el.dataset && el.dataset.act === 'qRest') result(G.quarryRestDay(app.state, focusBiz().id, el.checked));
+  if (el.dataset && el.dataset.act === 'qRest') result(act('quarryRestDay', focusBiz().id, el.checked));
 });
 document.addEventListener('keydown', (e) => {
-  if (!app.state || e.target.closest('input, select, textarea') || !$('#start').hidden) return;
+  if (!app.state || e.target.closest('input, select, textarea') || document.querySelector('.overlay:not([hidden])')) return;
   if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); actions.endDay(); }
   if (e.key === 'r' || e.key === 'R') rotate();
   if (e.key === 'Escape') {
@@ -333,7 +343,20 @@ function render() {
 // ---------- Saving and starting ----------
 
 function save() {
-  try { localStorage.setItem(SAVE_KEY, G.saveToJson(app.state)); } catch { /* storage may be blocked */ }
+  try {
+    const json = G.saveToJson(app.state);
+    localStorage.setItem(SAVE_KEY, json);
+    if (app.journal) localStorage.setItem(JOURNAL_KEY, JSON.stringify({ ...app.journal, end: J.stateHash(json) }));
+  } catch { /* storage may be blocked */ }
+}
+
+// The saved journal is only used if it ends exactly at the saved game.
+function loadJournal(state) {
+  try {
+    const j = JSON.parse(localStorage.getItem(JOURNAL_KEY));
+    if (j && j.v === 1 && j.end === J.stateHash(state)) { delete j.end; return j; }
+  } catch { /* fall through */ }
+  return J.newJournal(state);
 }
 
 function loadSaved() {
@@ -345,8 +368,9 @@ function loadSaved() {
   }
 }
 
-function start(state) {
+function start(state, journal = null) {
   app.state = state;
+  app.journal = journal || J.newJournal(state);
   app.scene = 'town';
   app.focusId = G.playerBusinesses(state)[0]?.id ?? null;
   app.placing = null;
@@ -371,13 +395,19 @@ function showStart() {
   if (saved) {
     const d = G.dateInfo(saved);
     $('#continue').textContent = `Continue: ${G.TRADES[saved.player.trade].name}, ${d.season} day ${d.dayOfSeason}`;
-    $('#continue').onclick = () => start(saved);
+    $('#continue').onclick = () => start(saved, loadJournal(saved));
   }
 }
 
 $('#roles').addEventListener('click', (e) => {
   const b = e.target.closest('[data-role]');
   if (b) start(G.newGame({ trade: b.dataset.role }));
+});
+
+const dev = initDevTools({ app, act, render, toast, start, save });
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-dev]');
+  if (el && !el.disabled) dev.handle(el.dataset.dev, el.dataset, el);
 });
 
 showStart();
