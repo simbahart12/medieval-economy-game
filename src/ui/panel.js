@@ -235,7 +235,7 @@ function marketCard(app) {
   }).join('');
   return `<section class="card"><h2>Market</h2>
     <table class="mkt"><tr><th>Good</th><th class="num">Price</th><th class="num">Market</th><th class="num">You</th><th></th></tr>${rows}</table>
-    <p class="muted">You buy at the price shown and sell for ${Math.round(CONFIG.marketSpread * 100)}% of it${biz && G.interiorStats(biz).appeal ? `, plus ${Math.min(G.interiorStats(biz).appeal, CONFIG.maxAppealBonus)}% from your shop's appeal` : ''}.</p></section>`;
+    <p class="muted">You buy at the price shown and sell for ${Math.round(CONFIG.marketSpread * 100)}% of it (always at least 1 coin less)${biz && G.interiorStats(biz).appeal ? `, plus ${Math.min(G.interiorStats(biz).appeal, CONFIG.maxAppealBonus)}% from your shop's appeal` : ''}.</p></section>`;
 }
 
 function noticeCard(app) {

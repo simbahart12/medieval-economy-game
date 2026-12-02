@@ -22,7 +22,9 @@ export function buyPrice(state, good) {
 
 export function sellPrice(state, good, biz) {
   const bonus = biz ? appealBonus(biz) : 0;
-  return Math.max(1, Math.round(state.market.goods[good].price * CONFIG.marketSpread * (1 + bonus)));
+  const price = state.market.goods[good].price;
+  // Selling always pays at least 1 coin less than buying.
+  return Math.max(0, Math.min(price - 1, Math.round(price * CONFIG.marketSpread * (1 + bonus))));
 }
 
 // Returns how many were bought (limited by market stock, coin and storage).

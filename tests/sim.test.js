@@ -206,3 +206,12 @@ test('every resource and coin amount stays a whole number', () => {
     }
   }
 });
+
+test('selling pays at least 1 coin less than buying', () => {
+  const s = G.newGame({ trade: 'miner', seed: 3 });
+  const b = mine(s);
+  for (let i = 0; i < 40; i++) {
+    G.endDay(s);
+    for (const g of G.GOOD_ORDER) assert.ok(G.sellPrice(s, g, b) <= s.market.goods[g].price - 1, `${g} sells for ${G.sellPrice(s, g, b)} but costs ${s.market.goods[g].price}`);
+  }
+});
