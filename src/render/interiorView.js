@@ -1,15 +1,7 @@
 // Draws a building interior on its own screen. Reads state only.
 import { itemSize, canPlaceItem } from '../sim/interior.js';
 import { TH, toScreen, toTile, drawTile, drawBox, drawFootprint } from './iso.js';
-
-const ITEM_STYLE = {
-  station: { color: '#8a5a2b', h: 7 },
-  chest: { color: '#9b6a35', h: 6 },
-  rack: { color: '#6e4a2a', h: 15 },
-  shelf: { color: '#a8743d', h: 13 },
-  counter: { color: '#b89366', h: 7 },
-  sign: { color: '#c9a227', h: 12 },
-};
+import { ITEM_STYLE, decorate } from './buildingArt.js';
 
 export function interiorTileAtWorld(p) {
   return toTile(p.x, p.y + TH / 2);
@@ -73,14 +65,3 @@ export function drawInterior(ctx, app) {
   else if (!tool && hov && hov.x >= 0 && hov.y >= 0 && hov.x < it.w && hov.y < it.h) drawTile(ctx, hov.x, hov.y, null, 'rgba(255,255,255,0.8)');
   ctx.restore();
 }
-
-function decorate(ctx, type, top) {
-  const cx = Math.round((top.t.x + top.b.x) / 2);
-  const cy = Math.round((top.t.y + top.b.y) / 2);
-  ctx.fillStyle = '#d0d4d9';
-  if (type === 'station') ctx.fillRect(cx - 3, cy - 2, 6, 2);
-  if (type === 'shelf') { ctx.fillStyle = '#d4ac0d'; ctx.fillRect(cx - 2, cy - 2, 2, 2); ctx.fillStyle = '#2e86c1'; ctx.fillRect(cx + 1, cy - 2, 2, 2); }
-  if (type === 'sign') { ctx.fillStyle = '#7a1f1f'; ctx.fillRect(cx - 3, cy - 4, 6, 3); }
-  if (type === 'chest') { ctx.fillStyle = '#e0c060'; ctx.fillRect(cx - 1, cy - 1, 2, 2); }
-}
-

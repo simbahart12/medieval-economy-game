@@ -54,7 +54,7 @@ export const TRADE_ORDER = ['miner', 'stoneworker', 'lumber', 'woodworker', 'bui
 // Building types on the town map. w/h = footprint in plots.
 export const BUILDING_TYPES = {
   market: { name: 'Market square', w: 2, h: 2, buildable: false },
-  quarry: { name: 'Quarry pit', w: 1, h: 1, buildable: false, interior: [6, 6] },
+  quarry: { name: 'Quarry pit', w: 2, h: 2, buildable: false, interior: [6, 6] },
   lumbercamp: { name: 'Lumber camp', w: 1, h: 1, buildable: false, interior: [6, 6] },
   cottage: {
     name: 'Timber cottage', w: 1, h: 1, buildable: true, housing: 4,

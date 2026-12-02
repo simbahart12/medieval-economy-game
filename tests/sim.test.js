@@ -67,7 +67,7 @@ test('placement rules: no roads, no taken plots, nothing outside the town edge',
   assert.equal(G.canPlaceBuilding(s, 'cottage', 12, 13).ok, false); // road
   assert.equal(G.canPlaceBuilding(s, 'cottage', 13, 10).ok, false); // starting cottage
   assert.equal(G.canPlaceBuilding(s, 'cottage', 2, 2).ok, false); // outside
-  assert.equal(G.canPlaceBuilding(s, 'cottage', 16, 16).ok, true);
+  assert.equal(G.canPlaceBuilding(s, 'cottage', 17, 16).ok, true);
 });
 
 test('hiring needs a free work station and someone looking for work', () => {

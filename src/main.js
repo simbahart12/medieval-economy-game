@@ -1,7 +1,7 @@
 // Wires the simulation, the canvas views and the side panel together.
 import * as G from './sim/game.js';
 import { createView } from './render/view.js';
-import { drawTown, tileAtWorld, townCenterWorld } from './render/townView.js';
+import { drawTown, tileAtWorld, townCenterWorld, CUTAWAY_ZOOM } from './render/townView.js';
 import { drawInterior, interiorTileAtWorld, interiorCenterWorld } from './render/interiorView.js';
 import { headerHtml, panelHtml, tabsHtml, esc } from './ui/panel.js';
 
@@ -29,9 +29,10 @@ const tip = $('#tip');
 
 let townCam = null;
 const view = createView(canvas, {
+  onZoom: () => render(),
   draw: (ctx) => {
     if (!app.state) return;
-    if (app.scene === 'town') drawTown(ctx, app);
+    if (app.scene === 'town') drawTown(ctx, app, view.zoom);
     else drawInterior(ctx, app);
   },
   onHover: (w, p) => {
@@ -312,7 +313,7 @@ function render() {
   $('#tabs').hidden = app.scene === 'interior';
   $('#sceneLabel').textContent = app.scene === 'interior'
     ? `Inside: ${G.getBusiness(app.state, app.interiorBizId).name}`
-    : app.placing ? 'Choose a plot' : touchFirst ? 'Tap a building to go inside. Drag to move, pinch to zoom.' : 'Click a building to go inside. Drag to move, scroll to zoom.';
+    : app.placing ? 'Choose a plot' : view.zoom >= CUTAWAY_ZOOM ? (touchFirst ? 'Tap a building to open it.' : 'Click a building to open it.') : touchFirst ? 'Pinch to zoom in and see inside. Tap a building to open it.' : 'Scroll to zoom in and see inside. Click a building to open it.';
   view.dirty = true;
 }
 

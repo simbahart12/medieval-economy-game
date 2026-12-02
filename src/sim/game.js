@@ -21,8 +21,8 @@ export const SAVE_VERSION = 1;
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
   { trade: 'woodworker', type: 'workshop', x: 11, y: 11 },
-  { trade: 'miner', type: 'quarry', x: 17, y: 13 },
-  { trade: 'stoneworker', type: 'workshop', x: 16, y: 14 },
+  { trade: 'miner', type: 'quarry', x: 16, y: 13 },
+  { trade: 'stoneworker', type: 'workshop', x: 16, y: 16 },
   { trade: 'builder', type: 'workshop', x: 13, y: 16 },
 ];
 const START_HOMES = [{ x: 13, y: 10 }, { x: 14, y: 11 }, { x: 10, y: 10 }, { x: 17, y: 17 }];

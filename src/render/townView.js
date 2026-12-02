@@ -1,5 +1,6 @@
 // Draws the town map. Reads the game state; never changes it.
-import { CONFIG } from '../sim/data.js';
+import { CONFIG, BUILDING_TYPES } from '../sim/data.js';
+import { drawQuarry, drawCutaway, homeRoom } from './buildingArt.js';
 import { isRoad, isBuildable, buildingAt } from '../sim/town.js';
 import { TH, toScreen, toTile, drawTile, drawFootprint, drawBox, drawRoof, drawGable, hash, shade, drawFlag } from './iso.js';
 
@@ -20,7 +21,11 @@ export function townCenterWorld() {
   return { x: c.x, y: c.y };
 }
 
-export function drawTown(ctx, app) {
+// At this zoom and closer, buildings lose their roofs and show the rooms inside.
+export const CUTAWAY_ZOOM = 4;
+
+export function drawTown(ctx, app, zoom = 2) {
+  app.close = zoom >= CUTAWAY_ZOOM;
   const s = app.state;
   const n = CONFIG.gridSize;
   ctx.save();
@@ -143,13 +148,13 @@ function drawBuilding(ctx, s, b, app) {
   }
 
   if (biz && biz.trade === 'miner') {
-    drawFootprint(ctx, b.x, b.y, b.w, b.h, '#5d5a55', '#3d3a36', 0.06);
-    drawFootprint(ctx, b.x, b.y, b.w, b.h, '#3f3c38', null, 0.28);
-    drawBox(ctx, b.x + 0.62, b.y + 0.08, 0.3, 0.3, 5, '#9a958c');
-    drawBox(ctx, b.x + 0.08, b.y + 0.62, 0.3, 0.3, 4, '#9a958c');
-    const top = drawBox(ctx, b.x + 0.66, b.y + 0.62, 0.28, 0.28, 9, '#8a6a45');
-    if (biz.owner === 'player') drawFlag(ctx, top.t);
-    if (sel) drawFootprint(ctx, b.x, b.y, b.w, b.h, null, '#fff');
+    drawQuarry(ctx, b, biz, { selected: sel, close: app.close });
+    return;
+  }
+
+  if (app.close && b.status === 'built') {
+    const room = biz ? biz.interior : homeRoom(b.type, BUILDING_TYPES[b.type].interior);
+    drawCutaway(ctx, b, { room, wall, wallH: Math.min(h, 12), owned: biz && biz.owner === 'player', selected: sel });
     return;
   }
 

@@ -1,7 +1,7 @@
 // A pixel-art canvas: draws into a small backbuffer, then scales it up with no smoothing.
 // Handles panning (drag), zooming (wheel or buttons) and turning clicks into world coordinates.
 
-export function createView(canvas, { onClick, onHover, draw }) {
+export function createView(canvas, { onClick, onHover, draw, onZoom }) {
   const back = document.createElement('canvas');
   const bctx = back.getContext('2d');
   const view = { cam: { x: 0, y: 0 }, zoom: 2, dirty: true, canvas, back, bctx };
@@ -31,8 +31,11 @@ export function createView(canvas, { onClick, onHover, draw }) {
   };
 
   view.setZoom = (z) => {
-    view.zoom = Math.max(1, Math.min(5, z));
+    const next = Math.max(1, Math.min(5, z));
+    const changed = next !== view.zoom;
+    view.zoom = next;
     resize();
+    if (changed) onZoom?.(next);
   };
 
   view.center = (x, y) => {
