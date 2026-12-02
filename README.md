@@ -15,6 +15,25 @@ come out, and the town grows on an isometric map.
 Controls: click a building to go inside, drag to move the map, scroll or use
 + / − to zoom, Space ends the day, R rotates furniture, Esc cancels.
 
+## Reporting bugs and ideas
+
+Tap **Report** at the top of the screen. Pick Bug or Idea, describe it, and
+tap Make report. The report is copied (or shown for you to copy); paste it
+into the project chat. With "Attach game data" on, it carries every step of
+your game since it started, so the exact game can be replayed.
+
+**Dev tools** (Town tab, Game card, or from the Report screen) has cheats
+(coin, goods, townsfolk), skip 1/7/30 days, errors caught this session, your
+recent reports, and a box to load a pasted report or save.
+
+Command-line tools:
+
+| Command | What it does |
+| --- | --- |
+| `npm run replay -- report.txt` | Replays a pasted report and checks it ends at the same game. `--steps N` stops early, `--trace` prints every step, `--out save.json` writes the save, `--days N` plays on. |
+| `npm run sim` | Plays every role headless on autopilot and prints a table. `--role miner --days 120 --seeds 10`, and `--set startCoin=800` to try other CONFIG numbers. |
+| `npm test` | Simulation and dev tool tests. |
+
 ## How the code is laid out
 
 The simulation is plain data and rules with no drawing code, so it can be
@@ -29,6 +48,8 @@ ported to Godot later and only the rendering is rewritten.
 | `src/main.js` | Wires input, views and the panel together. |
 | `tests/` | Simulation tests: `npm test` (Node 20+). |
 | `tools/build.mjs` | Bundles everything into `dist/game.html`. |
+| `src/sim/journal.js`, `src/sim/dev.js` | The action journal used for replays, and the cheats. |
+| `src/dev/report.js`, `src/ui/devtools.js` | The report format, and the Report and Dev tools screens. |
 
 ## What a day does
 

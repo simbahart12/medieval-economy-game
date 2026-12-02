@@ -82,7 +82,9 @@ export function updatePrices(state) {
     const s = CONFIG.priceSmoothing;
     // Prices drift smoothly underneath; what people pay is the whole-coin price.
     if (m.exact == null) m.exact = m.price;
-    m.exact = Math.max(1, m.exact * (1 - s) + target * s);
+    // Kept to 6 decimals: Math.pow can differ in the last bit between browsers,
+    // and replays of bug reports must come out the same everywhere.
+    m.exact = Math.round(Math.max(1, m.exact * (1 - s) + target * s) * 1e6) / 1e6;
     const next = Math.round(m.exact);
     const pct = (next - m.price) / m.price;
     if (Math.abs(pct) >= CONFIG.noteThreshold) {
