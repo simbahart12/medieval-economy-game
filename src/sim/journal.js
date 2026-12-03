@@ -10,7 +10,7 @@ export const ACTIONS = {
   quarryRestDay: G.quarryRestDay, quarryAle: G.quarryAle, quarryTrain: G.quarryTrain,
   contractAccept: G.contractAccept, contractDecline: G.contractDecline, contractDeliver: G.contractDeliver,
   changePlan: G.changePlan, setFlag: G.setFlag, buy: G.buy, sell: G.sell,
-  playerAcceptOrder: G.playerAcceptOrder, commissionWorkshop: G.commissionWorkshop,
+  playerAcceptOrder: G.playerAcceptOrder, commissionWorkshop: G.commissionWorkshop, requestExpansion: G.requestExpansion,
   placeInteriorItem: G.placeInteriorItem, removeInteriorItem: G.removeInteriorItem, moveInteriorItem: G.moveInteriorItem,
   devCoin: D.devCoin, devGood: D.devGood, devPopulation: D.devPopulation,
 };

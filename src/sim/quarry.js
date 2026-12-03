@@ -3,6 +3,7 @@
 import { QUARRY, GOODS, CONFIG, NPC_NAMES, goodName } from './data.js';
 import { rngNext, rngInt, round1, clamp } from './rng.js';
 import { addCoin, getCoin, freeSpace } from './accounts.js';
+import { winchCount } from './interior.js';
 
 const GRADES = ['stone', 'goodstone', 'finestone'];
 
@@ -93,6 +94,10 @@ function workerOutput(worker) {
 
 // ---------- The pit ----------
 
+export function winchMult(biz) {
+  return 1 + winchCount(biz) * QUARRY.winchBonus;
+}
+
 export function faceInfo(biz) {
   const q = biz.quarry;
   const layer = QUARRY.layers[q.face];
@@ -112,7 +117,7 @@ function workerMix(biz, worker) {
 export function quarryForecast(state, biz) {
   const out = { stone: 0, goodstone: 0, finestone: 0 };
   const info = faceInfo(biz);
-  const base = QUARRY.digRate * info.layer.yield * (info.exhausted ? QUARRY.scrapYield : 1);
+  const base = QUARRY.digRate * info.layer.yield * (info.exhausted ? QUARRY.scrapYield : 1) * winchMult(biz);
   for (const w of biz.crew) {
     if (w.job !== 'quarry') continue;
     const n = base * workerOutput(w);
@@ -160,7 +165,7 @@ export function runQuarry(state, biz, note) {
     // Sinking the shaft
     if (q.dig) {
       let work = 0;
-      for (const w of biz.crew) if (w.job === 'dig') work += workerOutput(w);
+      for (const w of biz.crew) if (w.job === 'dig') work += workerOutput(w) * winchMult(biz);
       q.dig.done = round1(q.dig.done + work);
       const need = QUARRY.layers[q.dig.target].digWork;
       if (q.dig.done >= need) {

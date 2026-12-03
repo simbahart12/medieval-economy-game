@@ -95,7 +95,7 @@ test('furnishing: items cost materials, block their cells, and change stats', ()
 });
 
 test('you cannot remove a station your workers are using', () => {
-  const s = G.newGame({ trade: 'miner', seed: 1 });
+  const s = G.newGame({ trade: 'woodworker', seed: 1 });
   const b = mine(s);
   const station = b.interior.items.find((i) => i.type === 'station');
   assert.equal(G.removeInteriorItem(s, b.id, station.id).ok, false);
@@ -112,9 +112,9 @@ test('owning a second building unlocks at the configured net worth', () => {
   assert.equal(G.playerBusinesses(s)[1].trade, 'woodworker');
 });
 
-function findSpot(b, type) {
-  for (let y = 0; y < b.interior.h; y++) for (let x = 0; x < b.interior.w; x++) for (const rot of [0, 1]) {
-    if (G.canPlaceItem(b.interior, type, x, y, rot)) return { x, y, rot };
+function findSpot(b, type, grid = b.interior) {
+  for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) for (const rot of [0, 1]) {
+    if (G.canPlaceItem(grid, type, x, y, rot)) return { x, y, rot };
   }
   throw new Error('no room');
 }
@@ -125,9 +125,9 @@ test('the miner crew list stays in step with hiring and letting go', () => {
   const s = G.newGame({ trade: 'miner', seed: 4 });
   const b = mine(s);
   assert.equal(b.crew.length, b.workers);
-  const spot = findSpot(b, 'station');
-  G.placeInteriorItem(s, b.id, 'station', spot.x, spot.y, spot.rot);
   assert.ok(G.hire(s, b.id).ok);
+  assert.equal(b.workers, G.workerSlots(b));
+  assert.match(G.hire(s, b.id).reason, /pit/);
   assert.equal(b.crew.length, b.workers);
   const id = b.crew[0].id;
   assert.ok(G.fire(s, b.id, id).ok);
@@ -214,4 +214,93 @@ test('selling pays at least 1 coin less than buying', () => {
     G.endDay(s);
     for (const g of G.GOOD_ORDER) assert.ok(G.sellPrice(s, g, b) <= s.market.goods[g].price - 1, `${g} sells for ${G.sellPrice(s, g, b)} but costs ${s.market.goods[g].price}`);
   }
+});
+
+// ---------- The quarry's building and pit ----------
+
+test('a quarry has a building and a pit, and the pit sets the crew size', () => {
+  const s = G.newGame({ trade: 'miner', seed: 11 });
+  const b = mine(s);
+  assert.deepEqual([b.interior.w, b.interior.h], G.BUILDING_TYPES.quarry.interior);
+  assert.deepEqual([b.pit.w, b.pit.h], G.BUILDING_TYPES.quarry.pit);
+  assert.ok(!b.interior.items.some((i) => i.type === 'station'));
+  assert.equal(G.workerSlots(b), Math.floor((b.pit.w * b.pit.h) / G.QUARRY.pitTilesPerMiner));
+  const floor = findSpot(b, 'station');
+  assert.equal(G.placeInteriorItem(s, b.id, 'station', floor.x, floor.y, floor.rot).ok, false);
+  const spot = findSpot(b, 'winch', b.pit);
+  const before = G.quarry.forecast(s, b);
+  assert.ok(G.placeInteriorItem(s, b.id, 'winch', spot.x, spot.y, 0).ok);
+  assert.equal(b.pit.items.filter((i) => i.type === 'winch').length, 2);
+  assert.ok(G.quarry.forecast(s, b).stone > before.stone);
+});
+
+test('expanding the pit is a builder order and makes room for more miners', () => {
+  const s = G.newGame({ trade: 'miner', seed: 12 });
+  const b = mine(s);
+  const slots = G.workerSlots(b);
+  const coin = s.player.coin;
+  const r = G.requestExpansion(s, b.id, 'pit', 'x');
+  assert.ok(r.ok, r.reason);
+  assert.equal(G.requestExpansion(s, b.id, 'pit', 'y').ok, false, 'one extension at a time');
+  for (let i = 0; i < 30 && r.order.status !== 'done'; i++) G.endDay(s);
+  assert.equal(r.order.status, 'done');
+  assert.equal(b.pit.w, G.BUILDING_TYPES.quarry.pit[0] + 1);
+  assert.ok(G.workerSlots(b) > slots);
+  assert.ok(s.player.coin < coin + 2000);
+  const building = s.buildings.find((x) => x.id === b.buildingId);
+  assert.equal(building.status, 'built');
+});
+
+test('the shop floor grows by builder order and brings more customers', () => {
+  const s = G.newGame({ trade: 'miner', seed: 13 });
+  const b = mine(s);
+  const e = G.customersExpected(b);
+  const r = G.requestExpansion(s, b.id, 'floor', 'y');
+  assert.ok(r.ok, r.reason);
+  for (let i = 0; i < 30 && r.order.status !== 'done'; i++) G.endDay(s);
+  assert.equal(r.order.status, 'done');
+  assert.equal(b.interior.h, G.BUILDING_TYPES.quarry.interior[1] + 1);
+  assert.ok(G.customersExpected(b) > e);
+});
+
+test('the market trades only Rough stone; customers buy Good stone at the shop for full price', () => {
+  const s = G.newGame({ trade: 'miner', seed: 14 });
+  const b = mine(s);
+  b.stock.goodstone = 30;
+  assert.equal(G.sell(s, b.id, 'goodstone', 5).ok, false);
+  const coin = s.player.coin;
+  G.endDay(s);
+  assert.ok(b.stock.goodstone < 30, 'no customer bought Good stone');
+  assert.ok(b.ledger.last.some((l) => l.label === 'Shop customers' && l.amount > 0));
+  assert.ok(s.player.coin > coin - 100);
+});
+
+test('a stoneworker buys Good stone from the quarry shop, which gets paid', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 15 });
+  const sw = mine(s);
+  const q = s.businesses.find((x) => x.trade === 'miner');
+  q.stock.goodstone = 10;
+  const qCoin = q.coin;
+  const r = G.buy(s, sw.id, 'goodstone', 4);
+  assert.ok(r.ok);
+  assert.equal(sw.stock.goodstone, 4);
+  assert.equal(q.stock.goodstone, 6);
+  assert.ok(q.coin > qCoin);
+});
+
+test('version 2 saves get a quarry building and pit', () => {
+  const s = G.newGame({ trade: 'miner', seed: 16 });
+  const old = JSON.parse(G.saveToJson(s));
+  old.version = 2;
+  for (const b of old.businesses) {
+    if (b.trade !== 'miner') continue;
+    delete b.pit;
+    b.interior = { w: 6, h: 6, items: [{ id: 900, type: 'station', x: 0, y: 0, rot: 0 }, { id: 901, type: 'rack', x: 0, y: 2, rot: 0 }] };
+  }
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  const b = mine(loaded);
+  assert.ok(b.pit);
+  assert.ok(G.workerSlots(b) >= b.workers);
+  assert.ok(b.interior.items.some((i) => i.type === 'rack'));
+  run(loaded, 5);
 });

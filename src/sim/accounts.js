@@ -1,7 +1,7 @@
 // Coin, storage and ledger helpers shared by every business.
 // Player businesses share one purse (state.player.coin); NPC businesses each have their own.
 import { TRADES } from './data.js';
-import { interiorStats } from './interior.js';
+import { interiorStats, pitSlots } from './interior.js';
 
 export function getCoin(state, biz) {
   return biz.owner === 'player' ? state.player.coin : biz.coin;
@@ -32,6 +32,7 @@ export function freeSpace(biz) {
 }
 
 export function workerSlots(biz) {
+  if (biz.pit) return pitSlots(biz.pit);
   return interiorStats(biz).slots;
 }
 

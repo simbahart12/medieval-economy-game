@@ -119,7 +119,7 @@ function drawBuilding(ctx, s, b, app) {
     drawFootprint(ctx, b.x, b.y, b.w, b.h, 'rgba(120,90,50,0.55)', '#5b4022', 0.12);
     return;
   }
-  const order = s.orders.find((o) => o.buildingId === b.id && o.status === 'building');
+  const order = s.orders.find((o) => o.buildingId === b.id && o.status === 'building' && !o.expand);
   const biz = b.businessId ? s.businesses.find((x) => x.id === b.businessId) : null;
   let wall = '#d9b382';
   let roof = '#9c4a2f';

@@ -2,7 +2,7 @@
 // the open quarry pit, and the "cutaway" look buildings get when you zoom in.
 // Placeholder pixel art made of boxes and lines. Reads state only.
 import { itemSize } from '../sim/interior.js';
-import { toScreen, footprint, drawFootprint, drawBox, shade, drawFlag, hash } from './iso.js';
+import { toScreen, footprint, drawFootprint, drawBox, drawRoof, shade, drawFlag, hash } from './iso.js';
 
 export const ITEM_STYLE = {
   station: { color: '#8a5a2b', h: 7 },
@@ -102,20 +102,31 @@ export function homeRoom(type, interior) {
   return { w: interior[0], h: interior[1], items: HOME_DECOR[type] || [] };
 }
 
-// ---------- The quarry: an open, stepped pit ----------
+// ---------- The quarry: a small stone building beside an open, stepped pit ----------
 
 const ROCK = '#8c8577';
+const QUARRY_WALL = '#8f8a82';
+const QUARRY_ROOF = '#4d4f57';
 
-export function drawQuarry(ctx, b, biz, { selected, close }) {
-  const q = biz.quarry;
-  // One terrace per layer reached (the pit gets deeper as the miner digs down).
+// Where the pit and the building sit inside the quarry's 2x2 plot. The pit's
+// patch of ground grows a little as the pit is extended; the plot itself does not.
+export function quarryRects(b, biz) {
+  const pit = biz.pit || { w: 4, h: 3 };
+  const pw = Math.min(b.w, 1.35 + (pit.w - 4) * 0.16);
+  const ph = Math.min(b.h * 0.62, 0.95 + (pit.h - 3) * 0.07);
+  return {
+    pit: { x: b.x + b.w - pw, y: b.y, w: pw, h: ph },
+    house: { x: b.x + 0.12, y: b.y + b.h - 0.82, w: 0.8, h: 0.7 },
+  };
+}
+
+// The stepped hole: one terrace per layer reached, clipped to its mouth.
+export function drawPitHole(ctx, r, q, workers, close, salt = 0) {
   const levels = Math.min(4, 1 + (q ? q.layer : 1));
-  const step = b.w > 1 ? 5 : 3;
-  // Gravel yard around the pit.
-  drawFootprint(ctx, b.x, b.y, b.w, b.h, '#a39b8b', '#6f685c', 0.03);
-  // Everything below ground is clipped to the mouth of the pit, so it reads as a hole.
-  const k = b.w; // insets grow with the footprint
-  const mouth = footprint(b.x, b.y, b.w, b.h, 0.1 * k);
+  const k = Math.min(r.w, r.h);
+  const step = k > 0.9 ? 5 : 3;
+  const mouthIns = 0.08 * k;
+  const mouth = footprint(r.x, r.y, r.w, r.h, mouthIns);
   ctx.save();
   ctx.beginPath();
   mouth.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
@@ -123,16 +134,14 @@ export function drawQuarry(ctx, b, biz, { selected, close }) {
   ctx.clip();
   ctx.fillStyle = shade(ROCK, 0.35);
   ctx.fill();
+  const insStep = 0.07 * k;
   for (let i = 0; i < levels; i++) {
-    const ins = (0.1 + i * 0.08) * k;
-    const nextIns = ins + 0.08 * k;
+    const ins = mouthIns + i * insStep;
     const d = i * step;
-    // Ledge floor of this terrace.
-    drawFootprint(ctx, b.x, b.y, b.w, b.h, shade(ROCK, 1.08 - i * 0.1), 'rgba(0,0,0,0.3)', ins, -d);
-    // The cut face dropping down to the next terrace (only the far walls show).
-    const [t, r, , l] = footprint(b.x, b.y, b.w, b.h, i === levels - 1 ? ins : nextIns, -d);
+    drawFootprint(ctx, r.x, r.y, r.w, r.h, shade(ROCK, 1.08 - i * 0.1), 'rgba(0,0,0,0.3)', ins, -d);
+    const [t, rr, , l] = footprint(r.x, r.y, r.w, r.h, i === levels - 1 ? ins : ins + insStep, -d);
     const dn = (p) => ({ x: p.x, y: p.y + step });
-    for (const [pts, f] of [[[l, t, dn(t), dn(l)], 0.55], [[t, r, dn(r), dn(t)], 0.42]]) {
+    for (const [pts, f] of [[[l, t, dn(t), dn(l)], 0.55], [[t, rr, dn(rr), dn(t)], 0.42]]) {
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);
@@ -140,51 +149,66 @@ export function drawQuarry(ctx, b, biz, { selected, close }) {
       ctx.fillStyle = shade(ROCK, f - i * 0.08);
       ctx.fill();
     }
-    if (i === levels - 1) drawFootprint(ctx, b.x, b.y, b.w, b.h, shade(ROCK, 0.62), null, ins, -(d + step));
+    if (i === levels - 1) drawFootprint(ctx, r.x, r.y, r.w, r.h, shade(ROCK, 0.62), null, ins, -(d + step));
   }
-  // A shaft being sunk to the next layer.
   if (q && q.dig) {
-    const c = toScreen(b.x + b.w / 2, b.y + b.h / 2);
+    const c = toScreen(r.x + r.w / 2, r.y + r.h / 2);
     ctx.fillStyle = '#1e1c19';
     ctx.fillRect(Math.round(c.x - 3), Math.round(c.y + levels * step - 1), 6, 3);
   }
-  // Miners at work on the pit floor.
-  const floorIns = (0.1 + levels * 0.08) * k;
-  for (let i = 0; i < biz.workers; i++) {
-    const fx = b.x + floorIns + (0.15 + 0.7 * hash(i, b.id, 3)) * (b.w - 2 * floorIns);
-    const fy = b.y + floorIns + (0.15 + 0.7 * hash(b.id, i, 5)) * (b.h - 2 * floorIns);
+  const floorIns = mouthIns + levels * insStep;
+  for (let i = 0; i < workers; i++) {
+    const fx = r.x + floorIns + (0.15 + 0.7 * hash(i, salt, 3)) * (r.w - 2 * floorIns);
+    const fy = r.y + floorIns + (0.15 + 0.7 * hash(salt, i, 5)) * (r.h - 2 * floorIns);
     const p = toScreen(fx, fy);
     drawMiner(ctx, Math.round(p.x), Math.round(p.y + levels * step), close);
   }
   ctx.restore();
-  // Lip of the pit.
-  drawFootprint(ctx, b.x, b.y, b.w, b.h, null, 'rgba(40,36,30,0.6)', 0.1 * k);
-  // Equipment and stockpiles, from the quarry's own layout.
-  const map = roomToTile(b, biz.interior, 0.04);
-  for (const it of placedItems(biz.interior)) {
-    const c = map.at(it.x + it.w / 2, it.y + it.h / 2);
-    const p = toScreen(c.x, c.y);
-    const px = Math.round(p.x);
-    const py = Math.round(p.y);
-    if (it.type === 'station') drawWinch(ctx, px, py);
-    else if (it.type === 'chest' || it.type === 'rack') drawStonePile(ctx, px, py, it.type === 'rack' ? 3 : 2);
-    else if (it.type === 'counter') drawCart(ctx, px, py);
-    else drawSignPost(ctx, px, py);
+  drawFootprint(ctx, r.x, r.y, r.w, r.h, null, 'rgba(40,36,30,0.6)', mouthIns);
+}
+
+export function drawQuarry(ctx, b, biz, { selected, close }) {
+  const { pit, house } = quarryRects(b, biz);
+  // Gravel yard over the whole plot.
+  drawFootprint(ctx, b.x, b.y, b.w, b.h, '#a39b8b', '#6f685c', 0.03);
+  drawPitHole(ctx, pit, biz.quarry, biz.workers, close, b.id);
+  // Winches stand on the rim, placed where they are in the pit's own layout.
+  if (biz.pit) {
+    for (const it of biz.pit.items) {
+      const fx = (it.x + 0.5) / biz.pit.w;
+      const fy = (it.y + 0.5) / biz.pit.h;
+      // Push each winch out to the nearest rim so it overlooks the hole.
+      const edge = Math.min(fx, fy) === fx ? { x: 0.06, y: fy } : { x: fx, y: 0.06 };
+      const p = toScreen(pit.x + edge.x * pit.w, pit.y + edge.y * pit.h);
+      drawWinch(ctx, Math.round(p.x), Math.round(p.y));
+    }
   }
   // Stock waiting to be sold: a pile that grows with what is in storage.
   const stock = Object.values(biz.stock).reduce((a, n) => a + n, 0);
   if (stock > 0) {
-    const p = toScreen(b.x + b.w - 0.16, b.y + b.h - 0.3);
+    const p = toScreen(b.x + b.w - 0.3, b.y + b.h - 0.3);
     drawStonePile(ctx, Math.round(p.x), Math.round(p.y), Math.min(4, 1 + Math.floor(stock / 25)));
   }
-  if (biz.owner === 'player') {
-    const t = toScreen(b.x + 0.1, b.y + 0.1);
-    drawFlag(ctx, { x: t.x, y: t.y + 2 });
+  const cart = toScreen(b.x + 1.25, b.y + b.h - 0.75);
+  drawCart(ctx, Math.round(cart.x), Math.round(cart.y));
+  // The building: the shop where customers buy the better stone.
+  const owned = biz.owner === 'player';
+  if (close) {
+    drawCutaway(ctx, house, { room: biz.interior, wall: QUARRY_WALL, wallH: 8, owned, selected: false });
+  } else {
+    const top = drawBox(ctx, house.x, house.y, house.w, house.h, 8, QUARRY_WALL, { inset: 0.05 });
+    const d = toScreen(house.x + 0.05, house.y + house.h * 0.6);
+    ctx.fillStyle = '#4a3220';
+    ctx.fillRect(Math.round(d.x - 3), Math.round(d.y - 6), 3, 5);
+    const apex = drawRoof(ctx, top, 6, QUARRY_ROOF);
+    if (owned) drawFlag(ctx, apex);
+    const sp = toScreen(house.x + house.w + 0.05, house.y + house.h);
+    drawSignPost(ctx, Math.round(sp.x), Math.round(sp.y));
   }
   if (selected) drawFootprint(ctx, b.x, b.y, b.w, b.h, null, '#fff');
 }
 
-function drawMiner(ctx, x, y, close) {
+export function drawMiner(ctx, x, y, close) {
   ctx.fillStyle = '#5b3b22';
   ctx.fillRect(x - 1, y - 4, 2, 3);
   ctx.fillStyle = '#e2b48a';
@@ -198,7 +222,7 @@ function drawMiner(ctx, x, y, close) {
   }
 }
 
-function drawWinch(ctx, x, y) {
+export function drawWinch(ctx, x, y) {
   // An A-frame with a rope and bucket hanging toward the pit.
   ctx.strokeStyle = '#6b4a2a';
   ctx.lineWidth = 1;
@@ -216,7 +240,7 @@ function drawWinch(ctx, x, y) {
   ctx.fillRect(x - 1, y - 12, 3, 2);
 }
 
-function drawStonePile(ctx, x, y, size) {
+export function drawStonePile(ctx, x, y, size) {
   const blocks = [[0, 0], [-3, 1], [3, 1], [-1, -2], [2, -2], [0, -4], [-3, -2], [3, -3]];
   for (let i = 0; i < Math.min(blocks.length, size * 2 + 1); i++) {
     const [dx, dy] = blocks[i];

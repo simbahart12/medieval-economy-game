@@ -1,13 +1,21 @@
 // Building orders and the builder's work on them.
-import { BUILDING_TYPES, GOODS, CONFIG, TRADES, TRADE_ORDER } from './data.js';
+import { BUILDING_TYPES, GOODS, CONFIG, TRADES, TRADE_ORDER, EXPANSION } from './data.js';
 import { round1 } from './rng.js';
 import { canPlaceBuilding, autoPlot } from './town.js';
 import { addCoin } from './accounts.js';
 import { marketBuy } from './market.js';
 import { newId, createBusiness } from './business.js';
 
+// What an order builds: a building type, or an extension to a business's floor or pit.
+export function orderSpec(order) {
+  return order.expand || BUILDING_TYPES[order.type];
+}
+
 export function orderPayment(type) {
-  const bt = BUILDING_TYPES[type];
+  return specPayment(BUILDING_TYPES[type]);
+}
+
+function specPayment(bt) {
   let value = 0;
   for (const [g, q] of Object.entries(bt.materials)) value += GOODS[g].base * q;
   return Math.round(value * CONFIG.orderMarkup + bt.buildDays * CONFIG.laborFeePerDay);
@@ -37,6 +45,44 @@ export function postOrder(state, { type, client, newTrade = null, plot = null, n
   if (plot) order.buildingId = addBuilding(state, type, plot.x, plot.y, 'planned').id;
   state.orders.push(order);
   return order;
+}
+
+// part: 'floor' (the building) or 'pit' (a quarry pit). side: 'x' adds a column, 'y' a row.
+export function expansionSpec(biz, part, side) {
+  const grid = part === 'pit' ? biz.pit : biz.interior;
+  const e = EXPANSION[part];
+  const tiles = side === 'x' ? grid.h : grid.w;
+  const materials = {};
+  for (const [g, q] of Object.entries(e.perTile)) materials[g] = q * tiles;
+  const spec = { name: e.name, bizId: biz.id, part, side, tiles, materials, buildDays: Math.ceil(tiles / e.tilesPerDay) };
+  spec.payment = specPayment(spec);
+  return spec;
+}
+
+export function postExpansion(state, biz, part, side) {
+  const spec = expansionSpec(biz, part, side);
+  const order = {
+    id: newId(state),
+    type: 'expansion',
+    expand: spec,
+    client: biz.owner === 'player' ? 'player' : 'town',
+    newTrade: null,
+    note: `${spec.name} for ${biz.name.replace(/^Your/, 'your')}`,
+    payment: spec.payment,
+    posted: state.day,
+    status: 'open',
+    builderId: null,
+    buildingId: biz.buildingId,
+    laborNeeded: spec.buildDays * CONFIG.crewSize,
+    laborDone: 0,
+  };
+  state.orders.push(order);
+  return order;
+}
+
+export function pendingExpansion(state, bizId, part) {
+  return state.orders.find((o) => o.expand && o.expand.bizId === bizId && o.expand.part === part
+    && ['open', 'accepted', 'building'].includes(o.status)) || null;
 }
 
 export function addBuilding(state, type, x, y, status = 'built') {
@@ -79,7 +125,7 @@ export function acceptOrder(state, orderId, builder, x = null, y = null) {
 
 export function missingMaterials(biz, order) {
   const need = {};
-  for (const [g, q] of Object.entries(BUILDING_TYPES[order.type].materials)) {
+  for (const [g, q] of Object.entries(orderSpec(order).materials)) {
     const have = biz.stock[g] || 0;
     if (have < q) need[g] = q - have;
   }
@@ -91,7 +137,7 @@ export function builderAutoBuy(state, biz) {
   let reserved = {};
   for (const o of builderProjects(state, biz)) {
     if (o.status !== 'accepted') continue;
-    for (const [g, q] of Object.entries(BUILDING_TYPES[o.type].materials)) {
+    for (const [g, q] of Object.entries(orderSpec(o).materials)) {
       const have = (biz.stock[g] || 0) - (reserved[g] || 0);
       if (have < q) marketBuy(state, biz, g, q - Math.max(0, have));
       reserved[g] = (reserved[g] || 0) + q;
@@ -105,12 +151,13 @@ export function runBuilder(state, biz) {
   // Start any project whose materials are all in stock.
   for (const o of builderProjects(state, biz)) {
     if (o.status === 'accepted' && Object.keys(missingMaterials(biz, o)).length === 0) {
-      for (const [g, q] of Object.entries(BUILDING_TYPES[o.type].materials)) {
+      for (const [g, q] of Object.entries(orderSpec(o).materials)) {
         biz.stock[g] -= q;
         rep.used[g] = (rep.used[g] || 0) + q;
       }
       o.status = 'building';
-      getBuilding(state, o.buildingId).status = 'construction';
+      // An extension is built onto a working building, which stays open.
+      if (!o.expand) getBuilding(state, o.buildingId).status = 'construction';
     }
   }
   let labor = biz.workers * TRADES.builder.laborPerWorker;
@@ -121,7 +168,7 @@ export function runBuilder(state, biz) {
   for (const o of building) {
     const use = Math.min(labor, o.laborNeeded - o.laborDone);
     worked += use;
-    if (o.laborDone + use >= o.laborNeeded) done.push(BUILDING_TYPES[o.type].name.toLowerCase());
+    if (o.laborDone + use >= o.laborNeeded) done.push(orderSpec(o).name.toLowerCase());
     o.laborDone += use;
     labor -= use;
     if (o.laborDone >= o.laborNeeded) completeOrder(state, o, biz);
@@ -132,11 +179,26 @@ export function runBuilder(state, biz) {
 
 export function completeOrder(state, order, builder) {
   const b = getBuilding(state, order.buildingId);
-  b.status = 'built';
   order.status = 'done';
   order.doneDay = state.day;
-  const bt = BUILDING_TYPES[order.type];
   payClient(state, order, builder, order.payment - (order.deposit || 0), 'Building orders paid');
+  if (order.expand) {
+    const e = order.expand;
+    const biz = state.businesses.find((x) => x.id === e.bizId);
+    const grid = biz && (e.part === 'pit' ? biz.pit : biz.interior);
+    if (grid) {
+      if (e.side === 'x') grid.w++;
+      else grid.h++;
+      if (biz.owner === 'player') {
+        addLog(state, e.part === 'pit'
+          ? `Your pit is bigger: ${grid.w} by ${grid.h}, room for more miners.`
+          : `Your shop is bigger: ${grid.w} by ${grid.h}, room for more customers.`, 'good');
+      }
+    }
+    return;
+  }
+  b.status = 'built';
+  const bt = BUILDING_TYPES[order.type];
   state.stats.built++;
   if (order.type === 'workshop') {
     const trade = order.newTrade || neediestTrade(state);
@@ -158,7 +220,7 @@ function payClient(state, order, builder, amount, label) {
     state.player.coin = Math.round(state.player.coin - amount);
     const first = state.businesses.find((x) => x.owner === 'player');
     if (first) {
-      const l = `Paid builder for your ${BUILDING_TYPES[order.type].name.toLowerCase()}`;
+      const l = `Paid builder for your ${orderSpec(order).name.toLowerCase()}`;
       const line = first.ledger.current.find((x) => x.label === l);
       if (line) line.amount = Math.round(line.amount - amount);
       else first.ledger.current.push({ label: l, amount: -amount });
@@ -184,8 +246,8 @@ export function expireOrders(state) {
   for (const o of state.orders) {
     if (o.status === 'open' && state.day - o.posted >= CONFIG.orderExpiryDays && o.client === 'town') {
       o.status = 'expired';
-      if (o.buildingId) state.buildings = state.buildings.filter((b) => b.id !== o.buildingId);
-      addLog(state, `Nobody took the order for a ${BUILDING_TYPES[o.type].name.toLowerCase()}. It was withdrawn.`, 'warn');
+      if (o.buildingId && !o.expand) state.buildings = state.buildings.filter((b) => b.id !== o.buildingId);
+      addLog(state, `Nobody took the order for a ${orderSpec(o).name.toLowerCase()}. It was withdrawn.`, 'warn');
     }
   }
   // Keep the list short: drop finished orders older than a season.

@@ -1,23 +1,26 @@
 // The game: setup, the daily turn, and every action the player can take.
 // The UI only calls functions in this file and reads the state object.
 // The state is plain JSON, which is also the save file format.
-import { TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, goodName } from './data.js';
+import {
+  TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS,
+  GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, goodName,
+} from './data.js';
 import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
 import { housing, updateRadius, canPlaceBuilding, validPlots } from './town.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool, storageUsed, storageCap } from './accounts.js';
-import { canPlaceItem, itemSize, interiorStats } from './interior.js';
+import { canPlaceItem, itemSize, interiorStats, gridFor, findItem, pitSlots, winchCount, defaultPit, autoPlace } from './interior.js';
 import {
   createBusiness, runProduction, autoBuyInputs, sellOutputs, canHire,
-  npcPrepare, npcWeeklyReview, laborCapacity, planLabor,
+  npcPrepare, npcWeeklyReview, laborCapacity, planLabor, serveCustomers, hasShop, customersExpected,
 } from './business.js';
 import {
   addBuilding, postOrder, acceptOrder, builderProjects, builderAutoBuy, runBuilder,
-  expireOrders, addLog, activeOrders, getBuilding, orderPayment,
+  expireOrders, addLog, activeOrders, getBuilding, orderPayment, orderSpec, postExpansion, expansionSpec, pendingExpansion,
 } from './construction.js';
 import * as Q from './quarry.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -118,6 +121,7 @@ export function endDay(state) {
   if (quarry) Q.contractsDaily(state, quarry);
   for (const b of businesses) {
     if (b.owner === 'npc' || b.autoSell) sellOutputs(state, b);
+    serveCustomers(state, b);
   }
   // 5. The town lives: households use goods, settlers arrive, new orders appear.
   runTown(state);
@@ -175,7 +179,7 @@ function runTown(state) {
   }
   expireOrders(state);
   let pendingHomes = 0;
-  for (const o of activeOrders(state)) pendingHomes += BUILDING_TYPES[o.type].housing || 0;
+  for (const o of activeOrders(state)) pendingHomes += orderSpec(o).housing || 0;
   if (free + pendingHomes < 4) {
     const big = town.population >= CONFIG.townhouseMinPop && rngNext(state) < CONFIG.townhouseChance;
     postOrder(state, { type: big ? 'townhouse' : 'cottage', client: 'town', note: big ? 'A merchant family wants a townhouse' : 'A family wants a home' });
@@ -312,6 +316,7 @@ export function buy(state, bizId, good, qty) {
 export function sell(state, bizId, good, qty) {
   const b = ownBiz(state, bizId);
   if (!b) return { ok: false, reason: 'Not your business' };
+  if (GOODS[good].shopOnly) return { ok: false, reason: `The market does not trade ${goodName(good)}. Customers buy it at a quarry's shop.` };
   const n = marketSell(state, b, good, qty);
   return n > 0 ? { ok: true, count: n } : { ok: false, reason: 'Nothing to sell' };
 }
@@ -344,6 +349,31 @@ export function commissionWorkshop(state, trade, x, y) {
   return { ok: true, order };
 }
 
+// ---------- Making a building or pit bigger ----------
+
+// What a strip would cost, and whether it can be ordered now.
+export function expansionQuote(state, bizId, part, side) {
+  const b = getBusiness(state, bizId);
+  const grid = b && (part === 'pit' ? b.pit : b.interior);
+  if (!grid || !EXPANSION[part] || !['x', 'y'].includes(side)) return { ok: false, reason: 'Cannot extend that' };
+  const spec = expansionSpec(b, part, side);
+  const max = EXPANSION[part].max[side === 'x' ? 0 : 1];
+  if ((side === 'x' ? grid.w : grid.h) >= max) return { ok: false, reason: `It is as ${side === 'x' ? 'wide' : 'long'} as it can go`, spec };
+  if (pendingExpansion(state, b.id, part)) return { ok: false, reason: 'An extension is already on order. Wait for the builder to finish it.', spec };
+  return { ok: true, spec };
+}
+
+export function requestExpansion(state, bizId, part, side) {
+  const b = ownBiz(state, bizId);
+  if (!b) return { ok: false, reason: 'Not your building' };
+  const q = expansionQuote(state, bizId, part, side);
+  if (!q.ok) return q;
+  if (state.player.coin < q.spec.payment) return { ok: false, reason: `Needs ${q.spec.payment} coin to pay the builder` };
+  const order = postExpansion(state, b, part, side);
+  addLog(state, `You ordered a ${q.spec.name.toLowerCase()}. A builder will charge ${order.payment} coin, half when work starts.`);
+  return { ok: true, order };
+}
+
 // ---------- Interiors ----------
 
 function itemCostPlan(state, b, type) {
@@ -371,7 +401,13 @@ export function placeInteriorItem(state, bizId, type, x, y, rot = 0) {
   const b = ownBiz(state, bizId);
   if (!b) return { ok: false, reason: 'Not your building' };
   if (!INTERIOR_ITEMS[type]) return { ok: false, reason: 'Unknown item' };
-  if (!canPlaceItem(b.interior, type, x, y, rot)) return { ok: false, reason: 'Does not fit there' };
+  const grid = gridFor(b, type);
+  if (!grid) return { ok: false, reason: 'That goes in a quarry pit' };
+  if (b.pit && type === 'station') return { ok: false, reason: 'Miners work in the pit. Make the pit bigger for more of them.' };
+  if (type === 'winch' && grid.items.filter((i) => i.type === 'winch').length >= QUARRY.maxWinches) {
+    return { ok: false, reason: `${QUARRY.maxWinches} winches is the most that helps` };
+  }
+  if (!canPlaceItem(grid, type, x, y, rot)) return { ok: false, reason: 'Does not fit there' };
   const plan = itemCostPlan(state, b, type);
   for (const [g, q] of Object.entries(plan.toBuy)) {
     if (state.market.goods[g].stock < q) return { ok: false, reason: `The market is short of ${goodName(g)}` };
@@ -384,20 +420,21 @@ export function placeInteriorItem(state, bizId, type, x, y, rot = 0) {
     m.bought += q;
     addCoin(state, b, -q * m.price, 'Furnishing');
   }
-  b.interior.items.push({ id: state.nextId++, type, x, y, rot });
+  grid.items.push({ id: state.nextId++, type, x, y, rot });
   return { ok: true };
 }
 
 export function removeInteriorItem(state, bizId, itemId) {
   const b = ownBiz(state, bizId);
   if (!b) return { ok: false, reason: 'Not your building' };
-  const it = b.interior.items.find((i) => i.id === itemId);
-  if (!it) return { ok: false, reason: 'Nothing there' };
+  const found = findItem(b, itemId);
+  if (!found) return { ok: false, reason: 'Nothing there' };
+  const { grid, item: it } = found;
   const d = INTERIOR_ITEMS[it.type];
   const stats = interiorStats(b);
   if (d.slots && stats.slots - d.slots < b.workers) return { ok: false, reason: 'Your workers use this station. Let someone go first.' };
   if (d.storage && TRADES[b.trade].baseStorage + stats.storage - d.storage < storageUsed(b)) return { ok: false, reason: 'Your stock would not fit without it' };
-  b.interior.items = b.interior.items.filter((i) => i.id !== itemId);
+  grid.items = grid.items.filter((i) => i.id !== itemId);
   // Materials come back to your stock.
   for (const [g, q] of Object.entries(d.cost)) b.stock[g] = (b.stock[g] || 0) + q;
   return { ok: true };
@@ -406,9 +443,10 @@ export function removeInteriorItem(state, bizId, itemId) {
 export function moveInteriorItem(state, bizId, itemId, x, y, rot) {
   const b = ownBiz(state, bizId);
   if (!b) return { ok: false, reason: 'Not your building' };
-  const it = b.interior.items.find((i) => i.id === itemId);
-  if (!it) return { ok: false, reason: 'Nothing there' };
-  if (!canPlaceItem(b.interior, it.type, x, y, rot, it.id)) return { ok: false, reason: 'Does not fit there' };
+  const found = findItem(b, itemId);
+  if (!found) return { ok: false, reason: 'Nothing there' };
+  const it = found.item;
+  if (!canPlaceItem(found.grid, it.type, x, y, rot, it.id)) return { ok: false, reason: 'Does not fit there' };
   Object.assign(it, { x, y, rot });
   return { ok: true };
 }
@@ -422,6 +460,7 @@ export function saveToJson(state) {
 export function loadFromJson(json) {
   const s = JSON.parse(json);
   if (s && s.version === 1) migrateV1(s);
+  if (s && s.version === 2) migrateV2(s);
   if (s && s.version === SAVE_VERSION) wholeCoins(s);
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -455,12 +494,36 @@ function migrateV1(s) {
   s.version = 2;
 }
 
+// Version 2 quarries had work stations in one big yard. Now they have a building and a pit.
+function migrateV2(s) {
+  const next = () => s.nextId++;
+  for (const b of s.businesses) {
+    if (!TRADES[b.trade].quarry || b.pit) continue;
+    const [pw, ph] = BUILDING_TYPES.quarry.pit;
+    // Big enough for the crew they already have.
+    const rows = Math.max(ph, Math.ceil((b.workers * QUARRY.pitTilesPerMiner) / pw));
+    b.pit = defaultPit(pw, rows, next);
+    const old = b.interior.items;
+    const [fw, fh] = BUILDING_TYPES.quarry.interior;
+    b.interior = { w: fw, h: fh, items: [] };
+    for (const it of old) {
+      if (it.type === 'station') continue;
+      if (!autoPlace(b.interior, it.type, next)) {
+        // No room: the materials go back to stock.
+        for (const [g, q] of Object.entries(INTERIOR_ITEMS[it.type].cost)) b.stock[g] = (b.stock[g] || 0) + q;
+      }
+    }
+  }
+  s.version = 3;
+}
+
 // Re-exported so the UI needs only this module.
 export {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, orderPayment,
   housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
   canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
-  sellPrice, buyPrice, QUARRY, goodName,
+  sellPrice, buyPrice, QUARRY, goodName, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS,
+  orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount,
 };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,

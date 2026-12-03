@@ -5,8 +5,10 @@
 export const GOODS = {
   // resource + quality: goods that are grades of one material show as "Stone (Rough)" etc.
   stone: { name: 'Stone (Rough)', short: 'Stone (Rough)', resource: 'Stone', quality: 'Rough', base: 3, target: 60 },
-  goodstone: { name: 'Stone (Good)', short: 'Stone (Good)', resource: 'Stone', quality: 'Good', base: 7, target: 30 },
-  finestone: { name: 'Stone (Fine)', short: 'Stone (Fine)', resource: 'Stone', quality: 'Fine', base: 18, target: 12 },
+  // shopOnly: not traded at the market. Quarry shops sell these to walk-in customers;
+  // the market price is set by how much the shops hold (target = a healthy amount).
+  goodstone: { name: 'Stone (Good)', short: 'Stone (Good)', resource: 'Stone', quality: 'Good', base: 7, target: 20, shopOnly: true },
+  finestone: { name: 'Stone (Fine)', short: 'Stone (Fine)', resource: 'Stone', quality: 'Fine', base: 18, target: 8, shopOnly: true },
   log: { name: 'Logs', short: 'Logs', base: 4, target: 60 },
   block: { name: 'Cut stone blocks', short: 'Blocks', base: 10, target: 40 },
   plank: { name: 'Planks', short: 'Planks', base: 5, target: 80 },
@@ -62,7 +64,7 @@ export const TRADE_ORDER = ['miner', 'stoneworker', 'lumber', 'woodworker', 'bui
 // Building types on the town map. w/h = footprint in plots.
 export const BUILDING_TYPES = {
   market: { name: 'Market square', w: 2, h: 2, buildable: false },
-  quarry: { name: 'Quarry pit', w: 2, h: 2, buildable: false, interior: [6, 6] },
+  quarry: { name: 'Quarry', w: 2, h: 2, buildable: false, interior: [4, 4], pit: [4, 3] },
   lumbercamp: { name: 'Lumber camp', w: 1, h: 1, buildable: false, interior: [6, 6] },
   cottage: {
     name: 'Timber cottage', w: 1, h: 1, buildable: true, housing: 4,
@@ -87,8 +89,28 @@ export const INTERIOR_ITEMS = {
   shelf: { name: 'Display shelf', w: 1, h: 1, appeal: 5, cost: { plank: 6 }, info: '+5 appeal' },
   counter: { name: 'Counter', w: 2, h: 1, appeal: 4, cost: { block: 2, plank: 3 }, info: '+4 appeal' },
   sign: { name: 'Sign', w: 1, h: 1, appeal: 3, cost: { plank: 2 }, info: '+3 appeal' },
+  // Goes in a quarry pit, not a building.
+  winch: { name: 'Winch', w: 1, h: 1, pit: true, cost: { beam: 2, plank: 2 }, info: '+10% stone and digging' },
 };
 export const INTERIOR_ORDER = ['station', 'chest', 'rack', 'shelf', 'counter', 'sign'];
+// A quarry's building has no work stations: the pit sets the crew size.
+export const QUARRY_FLOOR_ORDER = ['chest', 'rack', 'shelf', 'counter', 'sign'];
+export const PIT_ORDER = ['winch'];
+
+// Making a building's floor or a quarry pit bigger, one strip of tiles at a time.
+// Each strip is an order for a builder: materials per tile, plus build days.
+export const EXPANSION = {
+  floor: { name: 'Shop extension', perTile: { plank: 3, block: 2 }, tilesPerDay: 2, max: [8, 8] },
+  pit: { name: 'Pit extension', perTile: { beam: 1, plank: 2 }, tilesPerDay: 2, max: [8, 8] },
+};
+
+// Walk-in customers at a shop. They buy goods the market does not trade (Good and Fine stone)
+// and pay the full price.
+export const CUSTOMERS = {
+  perFloorTile: 0.08, // customers a day for each tile of shop floor
+  buys: [1, 3], // units each customer wants
+  wants: { goodstone: 0.7, finestone: 0.3 }, // what they come for
+};
 
 // Tuning knobs. Everything about pace and balance is here.
 export const CONFIG = {
@@ -118,7 +140,7 @@ export const CONFIG = {
   townhouseMinPop: 30,
   townhouseChance: 0.35,
   popGrowthChance: 0.5, // chance per day a settler arrives when homes are free
-  townUsePer10Pop: { stone: 1, goodstone: 0.4, finestone: 0.15, log: 1, block: 1, plank: 1 }, // daily household use
+  townUsePer10Pop: { stone: 1, log: 1, block: 1, plank: 1 }, // daily household use (shop customers buy the better stone)
   marketSpread: 0.9, // sellers get this share of the market price
   priceElasticity: 0.6,
   priceMin: 0.4,
@@ -134,6 +156,9 @@ export const CONFIG = {
 // The quarry (miner role). All numbers are first guesses for tuning.
 export const QUARRY = {
   digRate: 3, // stone per novice worker per day on the surface
+  pitTilesPerMiner: 3, // the pit's size sets how many miners can work it
+  winchBonus: 0.1, // each winch: +10% stone and shaft digging
+  maxWinches: 4,
   scrapYield: 0.25, // output share from a worked-out layer (rough stone only)
   // mix = share of rough, good, fine stone. yield = hauling speed. digWork = worker-days to reach it.
   layers: [

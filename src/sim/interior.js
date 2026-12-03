@@ -1,5 +1,5 @@
 // Interiors: a small grid per building with placed items.
-import { INTERIOR_ITEMS, CONFIG } from './data.js';
+import { INTERIOR_ITEMS, CONFIG, QUARRY } from './data.js';
 
 export function itemSize(type, rot) {
   const d = INTERIOR_ITEMS[type];
@@ -42,9 +42,60 @@ export function canPlaceItem(interior, type, x, y, rot, ignoreId = null) {
   return true;
 }
 
+// Winches in a quarry pit: each speeds up hauling and digging.
+export function winchCount(biz) {
+  if (!biz.pit) return 0;
+  return Math.min(QUARRY.maxWinches, biz.pit.items.filter((i) => i.type === 'winch').length);
+}
+
+export function pitSlots(pit) {
+  return Math.floor((pit.w * pit.h) / QUARRY.pitTilesPerMiner);
+}
+
+// Which grid an item goes in: a quarry pit or the building's floor.
+export function gridFor(biz, type) {
+  return INTERIOR_ITEMS[type] && INTERIOR_ITEMS[type].pit ? biz.pit : biz.interior;
+}
+
+// Find a placed item in either grid.
+export function findItem(biz, itemId) {
+  for (const grid of [biz.interior, biz.pit]) {
+    const it = grid && grid.items.find((i) => i.id === itemId);
+    if (it) return { grid, item: it };
+  }
+  return null;
+}
+
+export function autoPlace(grid, type, nextId) {
+  for (let y = 0; y < grid.h; y++) {
+    for (let x = 0; x < grid.w; x++) {
+      for (const rot of [0, 1]) {
+        if (canPlaceItem(grid, type, x, y, rot)) {
+          const it = { id: nextId(), type, x, y, rot };
+          grid.items.push(it);
+          return it;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+// A new quarry pit: one winch in the corner.
+export function defaultPit(w, h, nextId) {
+  const pit = { w, h, items: [] };
+  autoPlace(pit, 'winch', nextId);
+  return pit;
+}
+
 // Starting furniture: enough stations for the starting crew, one storage item and a counter.
+// A quarry's building gets no stations (its crew works in the pit) but a sign out front.
 export function defaultInterior(trade, w, h, workers, nextId) {
   const interior = { w, h, items: [] };
+  if (trade === 'miner') {
+    for (const type of ['counter', 'chest', 'sign']) autoPlace(interior, type, nextId);
+    return interior;
+  }
   const add = (type) => {
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {

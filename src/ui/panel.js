@@ -165,7 +165,9 @@ function quarryWork(app, biz) {
   }).join('') || '<p class="muted">No crew. Hire someone.</p>';
   const pay = Object.entries(Qc.pay).map(([k, p]) => `<button class="sm ${biz.pay === k ? 'on' : ''}" data-act="qPay" data-p="${k}">${p.name} ${p.wage}</button>`).join('');
   const aleWait = Qc.aleEveryDays - (s.day - biz.lastAle);
-  return `<h3>The pit</h3>${layers}${dig}
+  const cust = biz.lastReport.customers;
+  const pitInfo = `<p class="muted">Pit ${biz.pit.w}×${biz.pit.h}: room for ${G.workerSlots(biz)} miners. ${G.winchCount(biz)} winch${G.winchCount(biz) === 1 ? '' : 'es'} (+${Math.round(G.winchCount(biz) * Qc.winchBonus * 100)}%). Shop ${biz.interior.w}×${biz.interior.h}: about ${fmt(G.customersExpected(biz))} customers a day${cust ? `; yesterday ${cust.came} came and ${cust.served} bought` : ''}.</p>`;
+  return `<h3>The pit</h3>${pitInfo}${layers}${dig}
     <p>Today's dig: ${fcText}${rest ? ' (rest day: nothing)' : ''}.</p>
     <h3>Crew</h3>${crew}
     <div class="row wrap"><span>Pay a day</span><span class="btns">${pay}</span></div>
@@ -209,7 +211,7 @@ function builderWork(app, biz) {
   const projects = G.builderProjects(s, biz);
   if (!projects.length) return '<p>No projects. Take an order from the notice board below.</p>';
   return `<h3>Projects</h3>${projects.map((o) => {
-    const bt = BUILDING_TYPES[o.type];
+    const bt = G.orderSpec(o);
     let status;
     if (o.status === 'building') status = `building, ${Math.round((o.laborDone / o.laborNeeded) * 100)}% done`;
     else {
@@ -243,12 +245,19 @@ function marketCard(app) {
     const diff = m.price - m.prevPrice;
     const arrow = diff > 0.05 ? '<span class="up">▲</span>' : diff < -0.05 ? '<span class="down">▼</span>' : '<span class="muted">·</span>';
     const have = biz ? biz.stock[g] || 0 : 0;
+    if (GOODS[g].shopOnly) {
+      // Not traded here: customers buy it at a quarry's shop. Others can still buy from the quarry.
+      const ownShop = biz && biz.pit;
+      return `<tr><td>${label}</td><td class="num">${fmt(m.price)} ${arrow}</td><td class="num">${Math.floor(m.stock)}</td><td class="num">${have}</td>
+        <td class="btns">${ownShop ? '<span class="muted">sold in your shop</span>' : `<button class="sm" data-act="buy" data-g="${g}" data-q="1">+1</button><button class="sm" data-act="buy" data-g="${g}" data-q="10">+10</button> <span class="muted">from the quarry</span>`}</td></tr>`;
+    }
     return `<tr><td>${label}</td><td class="num">${fmt(m.price)} ${arrow}</td><td class="num">${Math.floor(m.stock)}</td><td class="num">${have}</td>
       <td class="btns"><button class="sm" data-act="buy" data-g="${g}" data-q="1">+1</button><button class="sm" data-act="buy" data-g="${g}" data-q="10">+10</button>
       <button class="sm" data-act="sell" data-g="${g}" data-q="1" ${have ? '' : 'disabled'}>−1</button><button class="sm" data-act="sell" data-g="${g}" data-q="${have}" ${have ? '' : 'disabled'}>Sell all</button></td></tr>`;
   }).join('');
   return `<section class="card"><h2>Market</h2>
     <table class="mkt"><tr><th>Good</th><th class="num">Price</th><th class="num">Market</th><th class="num">You</th><th></th></tr>${rows}</table>
+    <p class="muted">The market trades only the lowest grade of a material. Stone (Good) and (Fine) are sold by quarries to customers in their shops, at the price shown; the Market column for them is what the shops hold.</p>
     <p class="muted">You buy at the price shown and sell for ${Math.round(CONFIG.marketSpread * 100)}% of it (always at least 1 coin less)${biz && G.interiorStats(biz).appeal ? `, plus ${Math.min(G.interiorStats(biz).appeal, CONFIG.maxAppealBonus)}% from your shop's appeal` : ''}.</p></section>`;
 }
 
@@ -259,7 +268,7 @@ function noticeCard(app) {
   const list = G.activeOrders(s);
   if (!list.length) return '<section class="card"><h2>Notice board</h2><p class="muted">No building orders right now.</p></section>';
   return `<section class="card"><h2>Notice board</h2>${list.map((o) => {
-    const bt = BUILDING_TYPES[o.type];
+    const bt = G.orderSpec(o);
     let status;
     if (o.status === 'open') {
       const left = CONFIG.orderExpiryDays - (s.day - o.posted);
@@ -322,6 +331,57 @@ function gameCard() {
     <div class="row wrap"><button data-dev="openReport">Report a bug or idea</button><button data-dev="openDev">Dev tools</button></div></section>`;
 }
 
+function expandCard(app, biz) {
+  const s = app.state;
+  const tool = app.tool || {};
+  const parts = [['floor', biz.pit ? 'Building' : 'Floor', biz.interior]];
+  if (biz.pit) parts.push(['pit', 'Pit', biz.pit]);
+  const shop = G.hasShop(biz);
+  const effect = (part, spec, grid, side) => {
+    if (part === 'pit') {
+      const w = grid.w + (side === 'x' ? 1 : 0);
+      const h = grid.h + (side === 'y' ? 1 : 0);
+      const more = Math.floor((w * h) / G.QUARRY.pitTilesPerMiner) - G.workerSlots(biz);
+      return more > 0 ? `room for ${more} more miner${more === 1 ? '' : 's'}` : 'no new miner yet (needs more tiles)';
+    }
+    if (shop) return `about ${fmt((G.customersExpected(biz) / (grid.w * grid.h)) * spec.tiles)} more customers a day`;
+    return `${spec.tiles} more tiles for furniture`;
+  };
+  const rows = parts.map(([part, label, grid]) => {
+    const pending = G.pendingExpansion(s, biz.id, part);
+    if (pending) {
+      const who = pending.builderId ? G.getBusiness(s, pending.builderId) : null;
+      const st = pending.status === 'open' ? 'waiting for a builder to take it'
+        : pending.status === 'building' ? `being built, ${Math.round((pending.laborDone / pending.laborNeeded) * 100)}% done`
+          : `taken by ${who && who.owner === 'player' ? 'you' : esc(who ? who.name : 'a builder')}, gathering materials`;
+      return `<div class="order hl"><div><b>${label} ${grid.w}×${grid.h}</b><div class="muted">${esc(pending.expand.name)} on order: ${st}.</div></div></div>`;
+    }
+    const btn = (side) => {
+      const on = app.expandPick && app.expandPick.part === part && app.expandPick.side === side;
+      const w = grid.w + (side === 'x' ? 1 : 0);
+      const h = grid.h + (side === 'y' ? 1 : 0);
+      return `<button class="sm ${on ? 'on' : ''}" data-act="expandPick" data-p="${part}" data-s="${side}">${side === 'x' ? 'Add column' : 'Add row'} (${w}×${h})</button>`;
+    };
+    return `<div class="row wrap"><span><b>${label}</b> ${grid.w}×${grid.h}</span><span class="btns">${btn('x')}${btn('y')}</span></div>`;
+  }).join('');
+  let pick = '';
+  if (app.expandPick) {
+    const { part, side } = app.expandPick;
+    const grid = part === 'pit' ? biz.pit : biz.interior;
+    const q = G.expansionQuote(s, biz.id, part, side);
+    if (q.spec) {
+      pick = `<div class="order"><div><b>${esc(q.spec.name)}</b>: a ${side === 'x' ? 'column' : 'row'} of ${q.spec.tiles} tiles, ${effect(part, q.spec, grid, side)}.
+        <div class="muted">A builder charges ${q.spec.payment} coin (half when work starts) and needs ${goodsList(q.spec.materials)}. About ${q.spec.buildDays} day${q.spec.buildDays === 1 ? '' : 's'} of building once started.</div>
+        ${q.ok ? '' : `<div class="warn">${esc(q.reason)}</div>`}</div>
+        <button class="sm primary" data-act="expandOrder" ${q.ok ? '' : 'disabled'}>Order it</button></div>`;
+    }
+  }
+  return `<section class="card"><h2>Make it bigger</h2>
+    <p class="muted">${biz.pit ? 'A bigger pit fits more miners (one for every ' + G.QUARRY.pitTilesPerMiner + ' tiles). A bigger building brings more customers.' : shop ? 'A bigger shop brings more customers.' : 'More floor means more room for stations and storage.'} Each extension is an order for the town's builders.</p>
+    ${tool.expand ? '' : `<button data-act="toolExpand">Edit mode: show where it can grow</button>`}
+    ${rows}${pick}</section>`;
+}
+
 function interiorPanel(app) {
   const s = app.state;
   const biz = G.getBusiness(s, app.interiorBizId);
@@ -332,25 +392,36 @@ function interiorPanel(app) {
   const tool = app.tool || {};
   let palette = '';
   if (own) {
+    const order = biz.pit ? [...G.QUARRY_FLOOR_ORDER, ...G.PIT_ORDER] : G.INTERIOR_ORDER;
     palette = `<section class="card"><h2>Furnish</h2>
       <p class="muted">${TOUCH ? 'Pick an item, tap the floor to preview it, then tap the same spot again to place it.' : 'Pick an item, then click the floor. Press R to rotate.'} Materials come from your stock first; the rest is bought at market price.</p>
-      <div class="palette">${G.INTERIOR_ORDER.map((type) => {
+      <div class="palette">${order.map((type) => {
         const d = INTERIOR_ITEMS[type];
         const q = G.interiorItemQuote(s, biz.id, type);
         const name = type === 'station' ? t.stationName : d.name;
         return `<button class="item ${tool.type === type && !tool.moveId ? 'on' : ''}" data-act="tool" data-t="${type}">
-          <b>${esc(name)}</b><span>${esc(d.info)}</span><span class="muted">${goodsList(d.cost)}${q.coin ? ` · ${fmt(q.coin)} coin` : ' · in stock'}</span></button>`;
+          <b>${esc(name)}</b><span>${esc(d.info)}${d.pit ? ' · goes in the pit' : ''}</span><span class="muted">${goodsList(d.cost)}${q.coin ? ` · ${fmt(q.coin)} coin` : ' · in stock'}</span></button>`;
       }).join('')}</div>
       <div class="row wrap"><button class="${tool.move ? 'on' : ''}" data-act="toolMove">Move</button><button class="${tool.remove ? 'on' : ''}" data-act="toolRemove">Remove</button>
       <button data-act="rotate">${TOUCH ? 'Rotate' : 'Rotate (R)'}</button><button data-act="toolNone">Done</button></div>
       <p class="muted">Removing an item puts its materials back in your stock.</p></section>`;
   }
-  const sel = app.selectedItemId && biz.interior.items.find((i) => i.id === app.selectedItemId);
+  const found = app.selectedItemId && [biz.interior, biz.pit].filter(Boolean).flatMap((g) => g.items).find((i) => i.id === app.selectedItemId);
+  const sel = found;
+  const rows = biz.pit
+    ? `<tr><td>Miners (pit ${biz.pit.w}×${biz.pit.h})</td><td class="num">${biz.workers} of ${G.workerSlots(biz)}</td></tr>
+      <tr><td>Winches (+${Math.round(G.QUARRY.winchBonus * 100)}% each)</td><td class="num">${G.winchCount(biz)}</td></tr>`
+    : `<tr><td>Worker places (stations)</td><td class="num">${biz.workers} of ${st.slots}</td></tr>`;
+  const cust = G.hasShop(biz) ? `<tr><td>Customers a day (shop ${biz.interior.w}×${biz.interior.h})</td><td class="num">about ${fmt(G.customersExpected(biz))}</td></tr>` : '';
+  const editing = tool.expand
+    ? `<p class="good">Edit mode: ${TOUCH ? 'tap' : 'click'} a blue strip on the ${biz.pit ? 'building or pit' : 'floor'} edge, or pick below. <button class="sm" data-act="toolNone">Done</button></p>`
+    : '';
   return `<section class="card"><h2>${esc(biz.name)} <span class="tag">${esc(t.name)}</span></h2>
     ${own ? '' : '<p class="muted">Another owner runs this place. You can look around but not change anything.</p>'}
-    <table class="ledger"><tr><td>Worker places (stations)</td><td class="num">${biz.workers} of ${st.slots}</td></tr>
+    ${editing}
+    <table class="ledger">${rows}
     <tr><td>Storage</td><td class="num">${G.storageUsed(biz)} / ${G.storageCap(biz)}</td></tr>
-    <tr><td>Appeal (sale price bonus)</td><td class="num">${st.appeal} (+${Math.min(st.appeal, CONFIG.maxAppealBonus)}%)</td></tr></table>
+    <tr><td>Appeal (${G.hasShop(biz) ? 'more customers, ' : ''}sale price bonus)</td><td class="num">${st.appeal} (+${Math.min(st.appeal, CONFIG.maxAppealBonus)}%)</td></tr>${cust}</table>
     ${sel ? `<p>Selected: <b>${esc(sel.type === 'station' ? t.stationName : INTERIOR_ITEMS[sel.type].name)}</b>, ${esc(INTERIOR_ITEMS[sel.type].info)}.</p>` : ''}
-    <button class="primary" data-act="exit">Back to town</button></section>${palette}`;
+    <button class="primary" data-act="exit">Back to town</button></section>${own ? expandCard(app, biz) : ''}${palette}`;
 }

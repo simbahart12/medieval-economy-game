@@ -1,6 +1,7 @@
 // Businesses: workers, production, and the simple rules NPC owners follow.
-import { TRADES, RECIPES, GOODS, BUILDING_TYPES, CONFIG, NPC_NAMES, goodName } from './data.js';
-import { defaultInterior } from './interior.js';
+import { TRADES, RECIPES, GOODS, BUILDING_TYPES, CONFIG, NPC_NAMES, CUSTOMERS, goodName } from './data.js';
+import { defaultInterior, defaultPit, appealBonus } from './interior.js';
+import { rngNext, rngInt } from './rng.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool } from './accounts.js';
 import { marketBuy, marketSell, buyPrice, sellPrice } from './market.js';
 import { initQuarry, runQuarry, addWorker, removeWorker, npcQuarry, contractReserve } from './quarry.js';
@@ -33,6 +34,8 @@ export function createBusiness(state, { trade, owner, building, workers }) {
     report: { made: {}, used: {}, note: '' },
     lastReport: { made: {}, used: {}, note: '' },
   };
+  const pit = BUILDING_TYPES[building.type].pit;
+  if (pit) biz.pit = defaultPit(pit[0], pit[1], () => newId(state));
   building.businessId = biz.id;
   state.businesses.push(biz);
   if (t.quarry) initQuarry(state, biz);
@@ -129,13 +132,56 @@ export function sellOutputs(state, biz) {
   // A player quarry holds back stone promised to contracts.
   const hold = biz.owner === 'player' && TRADES[biz.trade].quarry ? contractReserve(state) : {};
   for (const g of TRADES[biz.trade].outputs) {
+    if (GOODS[g].shopOnly) continue; // only customers at the shop buy these
     const n = (biz.stock[g] || 0) - (hold[g] || 0);
     if (n > 0) marketSell(state, biz, g, n);
   }
 }
 
+// Does this business sell goods the market does not trade? Then it keeps a shop for them.
+export function hasShop(biz) {
+  return TRADES[biz.trade].outputs.some((g) => GOODS[g].shopOnly);
+}
+
+// Walk-in customers: more shop floor and more appeal bring more of them.
+export function customersExpected(biz) {
+  const tiles = biz.interior.w * biz.interior.h;
+  return tiles * CUSTOMERS.perFloorTile * (1 + appealBonus(biz));
+}
+
+// Customers come in, buy the shop-only goods they want at the full price, and leave.
+export function serveCustomers(state, biz) {
+  if (!hasShop(biz)) return;
+  const hold = biz.owner === 'player' && TRADES[biz.trade].quarry ? contractReserve(state) : {};
+  const e = customersExpected(biz);
+  const came = Math.floor(e) + (rngNext(state) < e - Math.floor(e) ? 1 : 0);
+  const wants = Object.entries(CUSTOMERS.wants);
+  let served = 0;
+  for (let i = 0; i < came; i++) {
+    let r = rngNext(state);
+    let want = wants[wants.length - 1][0];
+    for (const [g, p] of wants) { if (r < p) { want = g; break; } r -= p; }
+    const qty = CUSTOMERS.buys[0] + rngInt(state, CUSTOMERS.buys[1] - CUSTOMERS.buys[0] + 1);
+    // If the shop is out of what they came for, they take another grade.
+    const order = [want, ...wants.map(([g]) => g).filter((g) => g !== want)];
+    for (const g of order) {
+      const avail = (biz.stock[g] || 0) - (hold[g] || 0);
+      const n = Math.min(qty, avail);
+      if (n <= 0) continue;
+      biz.stock[g] -= n;
+      state.market.goods[g].used += n;
+      addCoin(state, biz, n * buyPrice(state, g), 'Shop customers');
+      served++;
+      break;
+    }
+  }
+  biz.report.customers = { came, served };
+}
+
 export function canHire(state, biz) {
-  if (biz.workers >= workerSlots(biz)) return { ok: false, reason: 'No free work stations. Place another station inside.' };
+  if (biz.workers >= workerSlots(biz)) {
+    return { ok: false, reason: biz.pit ? 'The pit is full. Make it bigger to fit more miners.' : 'No free work stations. Place another station inside.' };
+  }
   if (laborPool(state) <= 0) return { ok: false, reason: 'Nobody in town is looking for work. The town needs more homes.' };
   return { ok: true };
 }

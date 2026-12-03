@@ -2,7 +2,7 @@
 import * as G from './sim/game.js';
 import { createView } from './render/view.js';
 import { drawTown, tileAtWorld, townCenterWorld, CUTAWAY_ZOOM } from './render/townView.js';
-import { drawInterior, interiorTileAtWorld, interiorCenterWorld } from './render/interiorView.js';
+import { drawInterior, interiorHit, cellFor, interiorCenterWorld, interiorBounds } from './render/interiorView.js';
 import { headerHtml, panelHtml, tabsHtml, esc } from './ui/panel.js';
 import * as J from './sim/journal.js';
 import { initDevTools } from './ui/devtools.js';
@@ -18,8 +18,11 @@ const app = {
   selectedBuildingId: null,
   selectedItemId: null,
   placing: null, // { label, plots, onPick(x, y) }
-  tool: null, // interior: { type, rot } | { move: true, moveId?, rot } | { remove: true }
+  tool: null, // interior: { type, rot } | { move: true, moveId?, rot } | { remove: true } | { expand: true }
   hoverTile: null,
+  hoverWorld: null, // interior: the point under the pointer (the pit is drawn lower, so cells depend on the grid)
+  expandPick: null, // edit mode: { part, side } of the strip picked to add
+  pendingStrips: null, // edit mode: extensions already on order, by part
   tab: 'you', // phone tab
   pendingTap: null, // touch: first tap previews furniture, second tap places it
   journal: null, // every action since the journal's start save, for replaying bug reports
@@ -47,7 +50,12 @@ const view = createView(canvas, {
   },
   onHover: (w, p) => {
     if (!app.state) return;
-    const t = w ? (app.scene === 'town' ? tileAtWorld(w) : interiorTileAtWorld(w)) : null;
+    if (app.scene === 'interior') {
+      app.hoverWorld = w;
+      view.dirty = true;
+      return showTip(null, p, w);
+    }
+    const t = w ? tileAtWorld(w) : null;
     const changed = !t !== !app.hoverTile || (t && (t.x !== app.hoverTile.x || t.y !== app.hoverTile.y));
     app.hoverTile = t;
     if (changed) view.dirty = true;
@@ -58,11 +66,11 @@ const view = createView(canvas, {
     tip.hidden = true;
     const touch = e && e.pointerType === 'touch';
     if (app.scene === 'town') clickTown(tileAtWorld(w));
-    else clickInterior(interiorTileAtWorld(w), touch);
+    else clickInterior(w, touch);
   },
 });
 
-function showTip(t, p) {
+function showTip(t, p, w = null) {
   let text = '';
   if (t && app.scene === 'town') {
     const b = app.state.buildings.find((x) => t.x >= x.x && t.x < x.x + x.w && t.y >= x.y && t.y < x.y + x.h);
@@ -71,13 +79,13 @@ function showTip(t, p) {
       text = biz ? `${biz.name} (${G.TRADES[biz.trade].name})` : G.BUILDING_TYPES[b.type].name;
       if (b.status !== 'built') text += b.status === 'planned' ? ', plot set aside' : ', under construction';
     }
-  } else if (t && app.scene === 'interior') {
+  } else if (w && app.scene === 'interior') {
     const biz = G.getBusiness(app.state, app.interiorBizId);
-    const it = biz && biz.interior.items.find((i) => {
-      const [w, h] = G.itemSize(i.type, i.rot);
-      return t.x >= i.x && t.x < i.x + w && t.y >= i.y && t.y < i.y + h;
-    });
+    const hit = biz && interiorHit(biz, w, { strips: !!(app.tool && app.tool.expand) });
+    const it = hit && hit.item;
     if (it) text = it.type === 'station' ? G.TRADES[biz.trade].stationName : G.INTERIOR_ITEMS[it.type].name;
+    else if (hit && hit.strip) text = `Add a ${hit.strip.side === 'x' ? 'column' : 'row'} to the ${hit.strip.part === 'pit' ? 'pit' : 'building'}`;
+    else if (hit && hit.part === 'pit' && !app.tool) text = 'Quarry pit';
   }
   if (text && p) {
     tip.textContent = text;
@@ -140,12 +148,15 @@ function enterBuilding(bizId) {
   app.tool = null;
   app.selectedItemId = null;
   app.placing = null;
+  app.expandPick = null;
+  app.hoverWorld = null;
   const biz = G.getBusiness(app.state, bizId);
-  const c = interiorCenterWorld(biz.interior);
-  // Fit the whole room on screen, whatever the screen size.
+  const c = interiorCenterWorld(biz);
+  // Fit the whole room (and pit) on screen, whatever the screen size.
   const r = canvas.getBoundingClientRect();
-  const artW = (biz.interior.w + biz.interior.h) * 16 + 24;
-  const artH = (biz.interior.w + biz.interior.h) * 8 + 60;
+  const bounds = interiorBounds(biz);
+  const artW = (bounds.w + bounds.h) * 16 + 24;
+  const artH = (bounds.w + bounds.h) * 8 + 60;
   view.setZoom(Math.max(1, Math.min(4, Math.floor(Math.min(r.width / artW, r.height / artH)))));
   view.center(c.x, c.y - 10);
   render();
@@ -164,30 +175,34 @@ function exitBuilding() {
 
 // ---------- Interior ----------
 
-function clickInterior(t, touch = false) {
+function clickInterior(w, touch = false) {
   const biz = G.getBusiness(app.state, app.interiorBizId);
   const tool = app.tool;
-  const at = biz.interior.items.find((i) => {
-    const [w, h] = G.itemSize(i.type, i.rot);
-    return t.x >= i.x && t.x < i.x + w && t.y >= i.y && t.y < i.y + h;
-  });
+  if (tool && tool.expand) {
+    const hit = interiorHit(biz, w, { strips: true });
+    app.expandPick = hit && hit.strip ? { part: hit.strip.part, side: hit.strip.side } : null;
+    return render();
+  }
+  const hit = interiorHit(biz, w);
+  const at = hit && hit.item;
   if (!tool || biz.owner !== 'player') {
     app.selectedItemId = at ? at.id : null;
     return render();
   }
   const placing = (tool.type && !tool.moveId) || (tool.move && tool.moveId);
+  const cell = placing ? cellFor(biz, w, tool.type) : null;
   if (touch && placing) {
     // On a touchscreen there is no hover, so the first tap shows where it would go.
-    const same = app.pendingTap && app.pendingTap.x === t.x && app.pendingTap.y === t.y;
-    if (!same) {
-      app.pendingTap = t;
-      app.hoverTile = t;
+    const key = cell ? `${cell.x},${cell.y}` : '';
+    if (app.pendingTap !== key) {
+      app.pendingTap = key;
+      app.hoverWorld = w;
       view.dirty = true;
       return;
     }
     app.pendingTap = null;
   }
-  if (tool.type && !tool.moveId) return result(act('placeInteriorItem', biz.id, tool.type, t.x, t.y, tool.rot));
+  if (tool.type && !tool.moveId) return result(act('placeInteriorItem', biz.id, tool.type, cell.x, cell.y, tool.rot));
   if (tool.remove) {
     if (!at) return;
     return result(act('removeInteriorItem', biz.id, at.id));
@@ -198,7 +213,7 @@ function clickInterior(t, touch = false) {
       app.tool = { move: true, moveId: at.id, type: at.type, rot: at.rot };
       return render();
     }
-    const r = act('moveInteriorItem', biz.id, tool.moveId, t.x, t.y, tool.rot);
+    const r = act('moveInteriorItem', biz.id, tool.moveId, cell.x, cell.y, tool.rot);
     if (r.ok) app.tool = { move: true, rot: 0 };
     return result(r);
   }
@@ -266,7 +281,21 @@ const actions = {
   tool: (d) => { app.tool = { type: d.t, rot: 0 }; app.pendingTap = null; render(); if (touchFirst) toast('Tap the floor to preview, then tap again to place.'); },
   toolMove: () => { app.tool = { move: true, rot: 0 }; render(); },
   toolRemove: () => { app.tool = { remove: true }; render(); },
-  toolNone: () => { app.tool = null; render(); },
+  toolNone: () => { app.tool = null; app.expandPick = null; render(); },
+  toolExpand: () => {
+    app.tool = { expand: true };
+    app.expandPick = null;
+    render();
+    toast(touchFirst ? 'Tap a blue strip to see what it costs.' : 'Click a blue strip to see what it costs.');
+  },
+  expandPick: (d) => { app.tool = { expand: true }; app.expandPick = { part: d.p, side: d.s }; render(); },
+  expandOrder() {
+    const p = app.expandPick;
+    if (!p) return;
+    const r = act('requestExpansion', app.interiorBizId, p.part, p.side);
+    if (r.ok) app.expandPick = null;
+    result(r, 'Extension ordered. It is on the notice board for the builders.');
+  },
   rotate: () => rotate(),
   exportSave() {
     const blob = new Blob([G.saveToJson(app.state)], { type: 'application/json' });
@@ -334,6 +363,13 @@ function render() {
   side.dataset.tab = app.tab;
   side.scrollTop = scroll;
   $('#tabs').innerHTML = tabsHtml(app);
+  if (app.scene === 'interior') {
+    app.pendingStrips = {};
+    for (const part of ['floor', 'pit']) {
+      const o = G.pendingExpansion(app.state, app.interiorBizId, part);
+      if (o) app.pendingStrips[part] = { side: o.expand.side, status: o.status };
+    }
+  }
   $('#tabs').hidden = app.scene === 'interior';
   $('#sceneLabel').textContent = app.scene === 'interior'
     ? `Inside: ${G.getBusiness(app.state, app.interiorBizId).name}`
