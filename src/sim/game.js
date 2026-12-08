@@ -430,7 +430,8 @@ export function placeInteriorItem(state, bizId, type, x, y, rot = 0) {
     if (state.market.goods[g].stock < q) return { ok: false, reason: `The market is short of ${goodName(g)}` };
   }
   if (plan.coin > getCoin(state, b)) return { ok: false, reason: `Needs ${plan.coin} coin for materials` };
-  for (const [g, q] of Object.entries(plan.fromStock)) b.stock[g] -= q;
+  // Only touch goods actually taken: subtracting from a missing entry would make it NaN.
+  for (const [g, q] of Object.entries(plan.fromStock)) if (q > 0) b.stock[g] -= q;
   for (const [g, q] of Object.entries(plan.toBuy)) {
     const m = state.market.goods[g];
     m.stock -= q;
@@ -479,9 +480,16 @@ export function loadFromJson(json) {
   if (s && s.version === 1) migrateV1(s);
   if (s && s.version === 2) migrateV2(s);
   if (s && s.version === 3) migrateV3(s);
-  if (s && s.version === SAVE_VERSION) wholeCoins(s);
+  if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
+}
+
+// Saves hit by the furnishing bug (fixed 2026-12-08) have NaN or null stock, which stops all work.
+function repairStock(s) {
+  for (const b of s.businesses) {
+    for (const [g, q] of Object.entries(b.stock)) if (!Number.isFinite(q)) b.stock[g] = 0;
+  }
 }
 
 // Saves from before coin was whole: round purses, prices and ledgers.

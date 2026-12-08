@@ -386,3 +386,22 @@ test('version 3 saves get tools, shoring and water', () => {
   assert.equal(mine(loaded).quarry.tools, 100);
   run(loaded, 5);
 });
+
+test('furnishing with nothing in stock buys the materials and leaves stock whole (bug report 2026-12-08)', () => {
+  const s = G.newGame({ trade: 'miner', seed: 31 });
+  const b = mine(s);
+  const spot = findSpot(b, 'sorter', b.pit);
+  assert.ok(G.placeInteriorItem(s, b.id, 'sorter', spot.x, spot.y, spot.rot).ok);
+  for (const [g, q] of Object.entries(b.stock)) assert.ok(Number.isInteger(q), `${g} is ${q}`);
+  G.endDay(s);
+  assert.ok(Object.values(b.lastReport.made).reduce((a, n) => a + n, 0) > 0, 'the quarry made nothing');
+  assert.ok(Number.isFinite(G.netWorth(s)));
+});
+
+test('saves with broken stock are repaired on load', () => {
+  const s = G.newGame({ trade: 'miner', seed: 32 });
+  const old = JSON.parse(G.saveToJson(s));
+  old.businesses.find((x) => x.trade === 'miner').stock = { plank: null, block: null };
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  assert.equal(mine(loaded).stock.plank, 0);
+});
