@@ -202,7 +202,16 @@ function clickInterior(w, touch = false) {
     }
     app.pendingTap = null;
   }
-  if (tool.type && !tool.moveId) return result(act('placeInteriorItem', biz.id, tool.type, cell.x, cell.y, tool.rot));
+  if (tool.type && !tool.moveId) {
+    const r = act('placeInteriorItem', biz.id, tool.type, cell.x, cell.y, tool.rot);
+    if (r.ok && r.spent) {
+      const d = G.dateInfo(app.state);
+      const due = biz.wagesOwed + G.quarry.dailyWage(biz) * d.daysToWages;
+      const low = app.state.player.coin < due;
+      toast(`Placed. Bought materials for ${r.spent} coin; ${app.state.player.coin} left.${low ? ` Wages of ${due} are due in ${d.daysToWages} day${d.daysToWages === 1 ? '' : 's'}!` : ''}`, low ? 'bad' : 'good');
+    }
+    return result(r);
+  }
   if (tool.remove) {
     if (!at) return;
     return result(act('removeInteriorItem', biz.id, at.id));

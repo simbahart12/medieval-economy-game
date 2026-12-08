@@ -412,14 +412,18 @@ function interiorPanel(app) {
   let palette = '';
   if (own) {
     const order = biz.pit ? [...G.QUARRY_FLOOR_ORDER, ...G.PIT_ORDER] : G.INTERIOR_ORDER;
+    const dd = G.dateInfo(s);
+    const due = biz.wagesOwed + G.quarry.dailyWage(biz) * dd.daysToWages;
+    const short = s.player.coin - due;
     palette = `<section class="card"><h2>Furnish</h2>
+      <p class="${short < 50 ? 'warn' : 'muted'}">You have ${fmt(s.player.coin)} coin and owe ${fmt(due)} in wages in ${dd.daysToWages} day${dd.daysToWages === 1 ? '' : 's'}.${short < 50 ? ' Careful: buying more could leave you unable to pay.' : ''}</p>
       <p class="muted">${TOUCH ? 'Pick an item, tap the floor to preview it, then tap the same spot again to place it.' : 'Pick an item, then click the floor. Press R to rotate.'} Materials come from your stock first; the rest is bought at market price.</p>
       <div class="palette">${order.map((type) => {
         const d = INTERIOR_ITEMS[type];
         const q = G.interiorItemQuote(s, biz.id, type);
         const name = type === 'station' ? t.stationName : d.name;
         return `<button class="item ${tool.type === type && !tool.moveId ? 'on' : ''}" data-act="tool" data-t="${type}">
-          <b>${esc(name)}</b><span>${esc(d.info)}${d.pit ? ' · goes in the pit' : ''}</span><span class="muted">${goodsList(d.cost)}${q.coin ? ` · ${fmt(q.coin)} coin` : ' · in stock'}</span></button>`;
+          <b>${esc(name)}</b><span>${esc(d.info)}${d.pit ? ' · goes in the pit' : ''}</span><span class="muted">${goodsList(d.cost)}</span><span class="${q.coin > s.player.coin ? 'bad' : q.coin ? 'warn' : 'good'}">${q.coin ? `costs ${fmt(q.coin)} coin (you have ${fmt(s.player.coin)})` : 'free: all in your stock'}</span></button>`;
       }).join('')}</div>
       <div class="row wrap"><button class="${tool.move ? 'on' : ''}" data-act="toolMove">Move</button><button class="${tool.remove ? 'on' : ''}" data-act="toolRemove">Remove</button>
       <button data-act="rotate">${TOUCH ? 'Rotate' : 'Rotate (R)'}</button><button data-act="toolNone">Done</button></div>

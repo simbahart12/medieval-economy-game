@@ -439,7 +439,7 @@ export function placeInteriorItem(state, bizId, type, x, y, rot = 0) {
     addCoin(state, b, -q * m.price, 'Furnishing');
   }
   grid.items.push({ id: state.nextId++, type, x, y, rot });
-  return { ok: true };
+  return { ok: true, spent: Math.round(plan.coin), bought: plan.toBuy };
 }
 
 export function removeInteriorItem(state, bizId, itemId) {
