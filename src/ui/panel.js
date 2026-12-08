@@ -158,7 +158,7 @@ function quarryWork(app, biz) {
     const lv = G.quarry.levelInfo(w);
     const m = Math.round(w.morale);
     const mood = m >= 60 ? 'good' : m >= 40 ? '' : 'bad';
-    return `<div class="crew"><div><b>${esc(w.name)}</b> <span class="tag">${esc(lv.name)}</span>
+    return `<div class="crew"><div><b>${esc(w.name)}</b> <span class="tag">${esc(lv.name)}</span>${w.hurt ? ` <span class="tag bad">Hurt, ${w.hurt} day${w.hurt === 1 ? '' : 's'}</span>` : ''}
       <div class="muted">${lv.toNext != null ? `${Math.ceil(lv.toNext)} days to next rank` : 'Top rank'} · <span class="${mood}">${esc(G.quarry.moraleWord(m))} (${m})</span></div></div>
       <div class="btns"><button class="sm ${w.job === 'quarry' ? 'on' : ''}" data-act="qJob" data-w="${w.id}" data-j="quarry">Quarry</button><button class="sm ${w.job === 'dig' ? 'on' : ''}" data-act="qJob" data-w="${w.id}" data-j="dig" ${q.dig ? '' : 'disabled'}>Dig</button>
       <button class="sm" data-act="qTrain" data-w="${w.id}" ${lv.toNext == null ? 'disabled' : ''}>Train ${Qc.trainCost}</button><button class="sm" data-act="fire" data-w="${w.id}">Let go</button></div></div>`;
@@ -167,7 +167,26 @@ function quarryWork(app, biz) {
   const aleWait = Qc.aleEveryDays - (s.day - biz.lastAle);
   const cust = biz.lastReport.customers;
   const pitInfo = `<p class="muted">Pit ${biz.pit.w}×${biz.pit.h}: room for ${G.workerSlots(biz)} miners. ${G.winchCount(biz)} winch${G.winchCount(biz) === 1 ? '' : 'es'} (+${Math.round(G.winchCount(biz) * Qc.winchBonus * 100)}%). Shop ${biz.interior.w}×${biz.interior.h}: about ${fmt(G.customersExpected(biz))} customers a day${cust ? `; yesterday ${cust.came} came and ${cust.served} bought` : ''}.</p>`;
-  return `<h3>The pit</h3>${pitInfo}${layers}${dig}
+  // Condition: season, tools, shoring and water.
+  const sea = G.quarry.seasonOf(s);
+  const S = G.quarry.season(s);
+  const mend = G.quarry.mendQuote(q);
+  const shore = G.quarry.shoreQuote(q);
+  const risk = G.quarry.caveChance(q);
+  const bar = (v, cls = '') => `<div class="bar ${cls}"><div style="width:${Math.max(0, Math.min(100, Math.round(v)))}%"></div></div>`;
+  const toolPct = Math.round((1 - G.quarry.toolMult(q)) * 100);
+  const waterPct = Math.round((1 - G.quarry.waterMult(q, q.layer)) * 100);
+  const cond = `<h3>Pit condition</h3>
+    <p><b>${esc(sea)}:</b> <span class="muted">${esc(S.note)}${S.output !== 1 ? ` Output ${S.output > 1 ? '+' : ''}${Math.round((S.output - 1) * 100)}%.` : ''}</span></p>
+    <div class="row"><span>Tools <b>${Math.round(q.tools)}</b>${toolPct ? ` <span class="warn">(blunt: −${toolPct}% stone)</span>` : ''}</span>
+      <button class="sm" data-act="qMend" ${mend.pts ? '' : 'disabled'}>Mend · ${mend.coin} + ${mend.plank} plank${mend.plank === 1 ? '' : 's'}</button></div>${bar(q.tools, q.tools < Qc.tools.blunt ? 'low' : '')}
+    <div class="row"><span>Shoring <b>${Math.round(q.supports)}</b> <span class="${risk > 0.01 ? 'warn' : 'muted'}">cave-in risk ${risk >= 0.001 ? `${(risk * 100).toFixed(1)}% a day` : 'none'}</span></span>
+      <button class="sm" data-act="qShore" ${shore.pts ? '' : 'disabled'}>Shore up · ${shore.log} log${shore.log === 1 ? '' : 's'}</button></div>${bar(q.supports, q.supports < 50 ? 'low' : '')}
+    ${q.layer > 0 ? `<div class="row"><span>Floodwater <b>${Math.round(q.water)}</b>${waterPct ? ` <span class="warn">(−${waterPct}% in the ${esc(Qc.layers[q.layer].name.toLowerCase())})</span>` : ''}</span>
+      <span class="muted">${G.quarry.pitCount(biz, 'pump', Qc.water.maxPumps)} pump${G.quarry.pitCount(biz, 'pump', Qc.water.maxPumps) === 1 ? '' : 's'}</span></div>${bar(q.water, 'water')}` : '<p class="muted">Water only gathers once you dig below the surface shelf.</p>'}
+    <label class="chk"><input type="checkbox" data-act="qCare" ${biz.autoCare ? 'checked' : ''}> Mend tools and shore up automatically when they slip</label>
+    <p class="muted">Deeper layers need more shoring. Logs come from the lumber camp, plank handles from the woodshop. Pumps, sorting tables and stone sheds go in the pit (Enter building).</p>`;
+  return `<h3>The pit</h3>${pitInfo}${layers}${dig}${cond}
     <p>Today's dig: ${fcText}${rest ? ' (rest day: nothing)' : ''}.</p>
     <h3>Crew</h3>${crew}
     <div class="row wrap"><span>Pay a day</span><span class="btns">${pay}</span></div>

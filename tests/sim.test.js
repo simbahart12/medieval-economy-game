@@ -304,3 +304,85 @@ test('version 2 saves get a quarry building and pit', () => {
   assert.ok(b.interior.items.some((i) => i.type === 'rack'));
   run(loaded, 5);
 });
+
+// ---------- Wear, danger, seasons and upgrades ----------
+
+test('tools wear down, blunt tools dig less, and mending restores them', () => {
+  const s = G.newGame({ trade: 'miner', seed: 21 });
+  const b = mine(s);
+  run(s, 3);
+  assert.ok(b.quarry.tools < 100);
+  const sharp = G.quarry.forecast(s, b).stone;
+  b.quarry.tools = 10;
+  assert.ok(G.quarry.forecast(s, b).stone < sharp * 0.8);
+  const coin = s.player.coin;
+  assert.ok(G.quarryMend(s, b.id).ok);
+  assert.equal(b.quarry.tools, 100);
+  assert.ok(s.player.coin < coin);
+});
+
+test('rotten shoring brings cave-ins that hurt miners; shoring uses logs', () => {
+  const s = G.newGame({ trade: 'miner', seed: 22 });
+  const b = mine(s);
+  b.quarry.layer = 3;
+  let hurt = null;
+  for (let i = 0; i < 80 && !hurt; i++) {
+    b.quarry.supports = 0;
+    G.endDay(s);
+    hurt = b.crew.find((w) => w.hurt);
+  }
+  assert.ok(hurt, 'no cave-in in 80 days with no shoring');
+  assert.ok(s.log.some((l) => l.text.startsWith('Cave-in')));
+  const fc = G.quarry.forecast(s, b).stone;
+  hurt.hurt = 0;
+  assert.ok(G.quarry.forecast(s, b).stone > fc, 'a hurt miner should not dig');
+  b.quarry.supports = 30;
+  assert.ok(G.quarryShore(s, b.id).ok);
+  assert.equal(b.quarry.supports, 100);
+  assert.equal(G.quarry.caveChance(b.quarry), 0);
+});
+
+test('spring rain floods the deepest layer and pumps drain it', () => {
+  const s = G.newGame({ trade: 'miner', seed: 23 });
+  const b = mine(s);
+  b.quarry.layer = 1;
+  b.quarry.face = 1;
+  run(s, 10);
+  assert.ok(b.quarry.water > 20, `water only ${b.quarry.water}`);
+  assert.ok(G.quarry.waterMult(b.quarry) < 1);
+  for (let i = 0; i < 2; i++) {
+    const spot = findSpot(b, 'pump', b.pit);
+    assert.ok(G.placeInteriorItem(s, b.id, 'pump', spot.x, spot.y, 0).ok);
+  }
+  const w = b.quarry.water;
+  run(s, 3);
+  assert.ok(b.quarry.water < w);
+});
+
+test('winter slows the quarry and summer speeds it up', () => {
+  const s = G.newGame({ trade: 'miner', seed: 24 });
+  const b = mine(s);
+  const at = (day) => { s.day = day; return G.quarry.forecast(s, b).stone + G.quarry.forecast(s, b).goodstone; };
+  const spring = at(1);
+  assert.ok(at(31) > spring, 'summer');
+  assert.ok(at(91) < spring, 'winter');
+});
+
+test('sorting tables turn more rough stone into better grades', () => {
+  const s = G.newGame({ trade: 'miner', seed: 25 });
+  const b = mine(s);
+  const before = G.quarry.forecast(s, b).goodstone;
+  const spot = findSpot(b, 'sorter', b.pit);
+  assert.ok(G.placeInteriorItem(s, b.id, 'sorter', spot.x, spot.y, spot.rot).ok);
+  assert.ok(G.quarry.forecast(s, b).goodstone > before);
+});
+
+test('version 3 saves get tools, shoring and water', () => {
+  const s = G.newGame({ trade: 'miner', seed: 26 });
+  const old = JSON.parse(G.saveToJson(s));
+  old.version = 3;
+  for (const b of old.businesses) if (b.quarry) { delete b.quarry.tools; delete b.quarry.supports; delete b.quarry.water; delete b.autoCare; }
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  assert.equal(mine(loaded).quarry.tools, 100);
+  run(loaded, 5);
+});

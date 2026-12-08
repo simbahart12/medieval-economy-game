@@ -3,7 +3,7 @@
 import { QUARRY, GOODS, CONFIG, NPC_NAMES, goodName } from './data.js';
 import { rngNext, rngInt, round1, clamp } from './rng.js';
 import { addCoin, getCoin, freeSpace } from './accounts.js';
-import { winchCount } from './interior.js';
+import { winchCount, pitCount } from './interior.js';
 
 const GRADES = ['stone', 'goodstone', 'finestone'];
 
@@ -15,9 +15,13 @@ export function initQuarry(state, biz) {
     face: 0, // layer the crew is working
     left: QUARRY.layers.map((l) => l.stone),
     dig: null, // { target, done } while a shaft is being sunk
+    tools: 100, // condition of picks and wedges
+    supports: 100, // condition of the timber shoring
+    water: 0, // floodwater in the deepest layer
   };
   biz.pay = 'fair';
   biz.restDay = false;
+  biz.autoCare = false; // mend tools and shore the pit automatically
   biz.lastAle = -99;
   biz.crew = [];
   for (let i = 0; i < biz.workers; i++) biz.crew.push(newMiner(state, i === 0 ? QUARRY.levels[1].xp : 0));
@@ -85,11 +89,54 @@ export function moraleTarget(biz, worker) {
   let t = QUARRY.pay[biz.pay].morale;
   if (biz.restDay) t += QUARRY.restDayMorale;
   if (worker.job === 'dig') t += QUARRY.digMorale;
+  if (biz.quarry && biz.season) t += QUARRY.seasons[biz.season].morale;
   return clamp(t, 0, 100);
 }
 
 function workerOutput(worker) {
   return levelInfo(worker).yield * moraleMult(worker.morale);
+}
+
+// ---------- Seasons, tools, shoring and water ----------
+
+export function seasonOf(state) {
+  return CONFIG.seasons[Math.floor((state.day - 1) / CONFIG.daysPerSeason) % CONFIG.seasons.length];
+}
+
+export function season(state) {
+  return QUARRY.seasons[seasonOf(state)];
+}
+
+export function toolMult(q) {
+  const T = QUARRY.tools;
+  if (q.tools >= T.blunt) return 1;
+  return T.minMult + (1 - T.minMult) * (q.tools / T.blunt);
+}
+
+// Floodwater only slows work in the deepest layer once you have dug below the surface.
+export function waterMult(q, face = q.face) {
+  if (q.layer === 0 || face !== q.layer) return 1;
+  return 1 - Math.min(0.9, q.water / 100);
+}
+
+export function caveChance(q) {
+  const S = QUARRY.supports;
+  const weak = 1 - q.supports / 100;
+  return (q.layer + 1) * S.caveRisk * weak * weak;
+}
+
+export function mendQuote(q) {
+  const pts = Math.max(0, Math.round(100 - q.tools));
+  return { pts, coin: Math.round(pts * QUARRY.tools.mendCoinPerPoint), plank: Math.ceil(pts / QUARRY.tools.mendPlankPer) };
+}
+
+export function shoreQuote(q) {
+  const pts = Math.max(0, Math.round(100 - q.supports));
+  return { pts, log: Math.ceil(pts / QUARRY.supports.logPer) };
+}
+
+function working(w) {
+  return !w.hurt;
 }
 
 // ---------- The pit ----------
@@ -109,7 +156,7 @@ export function faceInfo(biz) {
 function workerMix(biz, worker) {
   const [r, g, f] = faceInfo(biz).mix;
   if (faceInfo(biz).exhausted) return [1, 0, 0];
-  const shift = r * levelInfo(worker).eye;
+  const shift = r * Math.min(0.6, levelInfo(worker).eye + pitCount(biz, 'sorter', QUARRY.maxSorters) * QUARRY.sorterEye);
   return [r - shift, g + shift * 0.7, f + shift * 0.3];
 }
 
@@ -117,9 +164,11 @@ function workerMix(biz, worker) {
 export function quarryForecast(state, biz) {
   const out = { stone: 0, goodstone: 0, finestone: 0 };
   const info = faceInfo(biz);
-  const base = QUARRY.digRate * info.layer.yield * (info.exhausted ? QUARRY.scrapYield : 1) * winchMult(biz);
+  const q = biz.quarry;
+  const base = QUARRY.digRate * info.layer.yield * (info.exhausted ? QUARRY.scrapYield : 1) * winchMult(biz)
+    * toolMult(q) * waterMult(q) * season(state).output;
   for (const w of biz.crew) {
-    if (w.job !== 'quarry') continue;
+    if (w.job !== 'quarry' || !working(w)) continue;
     const n = base * workerOutput(w);
     const mix = workerMix(biz, w);
     GRADES.forEach((g, i) => { out[g] += n * mix[i]; });
@@ -165,7 +214,9 @@ export function runQuarry(state, biz, note) {
     // Sinking the shaft
     if (q.dig) {
       let work = 0;
-      for (const w of biz.crew) if (w.job === 'dig') work += workerOutput(w) * winchMult(biz);
+      // The shaft goes down from the deepest layer, so water there slows it too.
+      const mult = winchMult(biz) * toolMult(q) * waterMult(q, q.layer) * season(state).dig;
+      for (const w of biz.crew) if (w.job === 'dig' && working(w)) work += workerOutput(w) * mult;
       q.dig.done = round1(q.dig.done + work);
       const need = QUARRY.layers[q.dig.target].digWork;
       if (q.dig.done >= need) {
@@ -179,18 +230,106 @@ export function runQuarry(state, biz, note) {
     // Experience
     const hasMaster = biz.crew.some((w) => levelOf(w.xp) >= QUARRY.levels.length - 1);
     for (const w of biz.crew) {
+      if (!working(w)) continue;
       const before = levelOf(w.xp);
       w.xp = round1(w.xp + (hasMaster && before < 2 ? QUARRY.mentorXp : 1));
       const after = levelOf(w.xp);
       if (after > before && biz.owner === 'player') addLog(state, `${w.name} is now a ${QUARRY.levels[after].name.toLowerCase()} miner.`, 'good');
     }
   }
+  pitWear(state, biz);
   // Morale drifts toward what the pay and conditions deserve.
+  biz.season = seasonOf(state);
   for (const w of biz.crew) {
     const t = moraleTarget(biz, w);
     w.morale = round1(clamp(w.morale + (t - w.morale) * QUARRY.moraleDrift, 0, 100));
   }
   crewLeaves(state, biz);
+}
+
+// Each day: tools wear, shoring rots, water rises or drains, and the walls may come down.
+function pitWear(state, biz) {
+  const q = biz.quarry;
+  const S = QUARRY.supports;
+  const sea = season(state);
+  const rest = isRestDay(state, biz);
+  // NPC owners keep their quarries in order as part of their running costs.
+  if (biz.owner !== 'player') {
+    q.tools = 100;
+    q.supports = 100;
+    q.water = 0;
+    return;
+  }
+  for (const w of biz.crew) if (w.hurt) w.hurt--;
+  if (!rest) {
+    const miners = biz.crew.filter(working).length;
+    q.tools = round1(Math.max(0, q.tools - miners * QUARRY.tools.wearPerMiner));
+  }
+  q.supports = round1(Math.max(0, q.supports - (S.wearBase + q.layer * S.wearPerLayer)));
+  if (q.layer > 0) {
+    const pumped = pitCount(biz, 'pump', QUARRY.water.maxPumps) * QUARRY.water.pumpRate;
+    const before = q.water;
+    q.water = round1(clamp(q.water + sea.water - pumped, 0, 100));
+    if (before < 50 && q.water >= 50) addLog(state, `Water is rising in the ${QUARRY.layers[q.layer].name.toLowerCase()}. Work there is slowing. A pump would drain it.`, 'bad');
+  } else q.water = 0;
+  if (q.tools < QUARRY.tools.blunt && q.tools + biz.crew.length * QUARRY.tools.wearPerMiner >= QUARRY.tools.blunt) {
+    addLog(state, 'Your crew\'s tools are getting blunt. Mend them to keep output up.', 'warn');
+  }
+  // Cave-in.
+  if (!rest && biz.crew.length && rngNext(state) < caveChance(q)) {
+    const fit = biz.crew.filter(working);
+    const w = fit.length ? fit[rngInt(state, fit.length)] : null;
+    const [lo, hi] = S.hurtDays;
+    if (w) w.hurt = lo + rngInt(state, hi - lo + 1);
+    for (const c of biz.crew) c.morale = clamp(c.morale + S.caveMorale, 0, 100);
+    q.supports = Math.min(100, q.supports + 20); // the fallen section is propped back up
+    addLog(state, `Cave-in! Part of the pit wall came down${w ? `. ${w.name} is hurt and off work for ${w.hurt} days` : ''}. The crew is shaken. Keep the shoring in repair.`, 'bad');
+  }
+}
+
+export function mendTools(state, biz) {
+  const m = mendQuote(biz.quarry);
+  if (!m.pts) return { ok: false, reason: 'The tools are in good shape' };
+  if (getCoin(state, biz) < m.coin) return { ok: false, reason: `Needs ${m.coin} coin` };
+  const planks = Math.min(biz.stock.plank || 0, m.plank);
+  const buy = m.plank - planks;
+  const plankCost = buy * state.market.goods.plank.price;
+  if (buy && state.market.goods.plank.stock < buy) return { ok: false, reason: 'The market is short of planks for handles' };
+  if (getCoin(state, biz) < m.coin + plankCost) return { ok: false, reason: `Needs ${m.coin + plankCost} coin` };
+  biz.stock.plank = (biz.stock.plank || 0) - planks;
+  if (buy) {
+    state.market.goods.plank.stock -= buy;
+    state.market.goods.plank.bought += buy;
+  }
+  addCoin(state, biz, -(m.coin + plankCost), 'Mending tools');
+  biz.quarry.tools = 100;
+  return { ok: true, cost: m.coin + plankCost };
+}
+
+export function shorePit(state, biz) {
+  const s = shoreQuote(biz.quarry);
+  if (!s.pts) return { ok: false, reason: 'The shoring is sound' };
+  const have = Math.min(biz.stock.log || 0, s.log);
+  const buy = s.log - have;
+  const m = state.market.goods.log;
+  if (buy && m.stock < buy) return { ok: false, reason: 'The market is short of logs' };
+  const cost = buy * m.price;
+  if (getCoin(state, biz) < cost) return { ok: false, reason: `Needs ${cost} coin for logs` };
+  biz.stock.log = (biz.stock.log || 0) - have;
+  if (buy) {
+    m.stock -= buy;
+    m.bought += buy;
+    addCoin(state, biz, -cost, 'Timber for shoring');
+  }
+  biz.quarry.supports = 100;
+  return { ok: true, cost };
+}
+
+// With upkeep on, the owner mends and shores as soon as things slip.
+export function autoUpkeep(state, biz) {
+  if (!biz.autoCare || !biz.quarry) return;
+  if (biz.quarry.tools < QUARRY.tools.blunt + 10) mendTools(state, biz);
+  if (biz.quarry.supports < 70) shorePit(state, biz);
 }
 
 function crewLeaves(state, biz) {

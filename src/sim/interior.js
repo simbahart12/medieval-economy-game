@@ -9,7 +9,7 @@ export function itemSize(type, rot) {
 export function interiorStats(biz) {
   const s = { slots: 0, storage: 0, appeal: 0 };
   if (!biz.interior) return s;
-  for (const it of biz.interior.items) {
+  for (const it of [...biz.interior.items, ...(biz.pit ? biz.pit.items : [])]) {
     const d = INTERIOR_ITEMS[it.type];
     s.slots += d.slots || 0;
     s.storage += d.storage || 0;
@@ -46,6 +46,11 @@ export function canPlaceItem(interior, type, x, y, rot, ignoreId = null) {
 export function winchCount(biz) {
   if (!biz.pit) return 0;
   return Math.min(QUARRY.maxWinches, biz.pit.items.filter((i) => i.type === 'winch').length);
+}
+
+export function pitCount(biz, type, max) {
+  if (!biz.pit) return 0;
+  return Math.min(max, biz.pit.items.filter((i) => i.type === type).length);
 }
 
 export function pitSlots(pit) {

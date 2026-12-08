@@ -9,7 +9,7 @@ import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
 import { housing, updateRadius, canPlaceBuilding, validPlots } from './town.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool, storageUsed, storageCap } from './accounts.js';
-import { canPlaceItem, itemSize, interiorStats, gridFor, findItem, pitSlots, winchCount, defaultPit, autoPlace } from './interior.js';
+import { canPlaceItem, itemSize, interiorStats, gridFor, findItem, pitSlots, winchCount, pitCount, defaultPit, autoPlace } from './interior.js';
 import {
   createBusiness, runProduction, autoBuyInputs, sellOutputs, canHire,
   npcPrepare, npcWeeklyReview, laborCapacity, planLabor, serveCustomers, hasShop, customersExpected,
@@ -20,7 +20,7 @@ import {
 } from './construction.js';
 import * as Q from './quarry.js';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -111,6 +111,8 @@ export function endDay(state) {
     if (TRADES[b.trade].kind === 'craft') autoBuyInputs(state, b);
     if (TRADES[b.trade].kind === 'build') builderAutoBuy(state, b);
   }
+  // Quarry upkeep, if the owner has it switched on.
+  for (const b of businesses) if (b.owner === 'player' && b.quarry) Q.autoUpkeep(state, b);
   // 3. Work happens.
   for (const b of businesses) {
     if (TRADES[b.trade].kind === 'build') runBuilder(state, b);
@@ -255,6 +257,20 @@ export function quarryRestDay(state, bizId, on) {
   const b = ownQuarry(state, bizId);
   if (!b) return noQuarry;
   b.restDay = !!on;
+  return { ok: true };
+}
+export function quarryMend(state, bizId) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.mendTools(state, b) : noQuarry;
+}
+export function quarryShore(state, bizId) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.shorePit(state, b) : noQuarry;
+}
+export function quarryAutoCare(state, bizId, on) {
+  const b = ownQuarry(state, bizId);
+  if (!b) return noQuarry;
+  b.autoCare = !!on;
   return { ok: true };
 }
 export function quarryAle(state, bizId) {
@@ -404,8 +420,9 @@ export function placeInteriorItem(state, bizId, type, x, y, rot = 0) {
   const grid = gridFor(b, type);
   if (!grid) return { ok: false, reason: 'That goes in a quarry pit' };
   if (b.pit && type === 'station') return { ok: false, reason: 'Miners work in the pit. Make the pit bigger for more of them.' };
-  if (type === 'winch' && grid.items.filter((i) => i.type === 'winch').length >= QUARRY.maxWinches) {
-    return { ok: false, reason: `${QUARRY.maxWinches} winches is the most that helps` };
+  const caps = { winch: [QUARRY.maxWinches, 'winches'], sorter: [QUARRY.maxSorters, 'sorting tables'], pump: [QUARRY.water.maxPumps, 'pumps'] };
+  if (caps[type] && grid.items.filter((i) => i.type === type).length >= caps[type][0]) {
+    return { ok: false, reason: `${caps[type][0]} ${caps[type][1]} is the most that helps` };
   }
   if (!canPlaceItem(grid, type, x, y, rot)) return { ok: false, reason: 'Does not fit there' };
   const plan = itemCostPlan(state, b, type);
@@ -461,6 +478,7 @@ export function loadFromJson(json) {
   const s = JSON.parse(json);
   if (s && s.version === 1) migrateV1(s);
   if (s && s.version === 2) migrateV2(s);
+  if (s && s.version === 3) migrateV3(s);
   if (s && s.version === SAVE_VERSION) wholeCoins(s);
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -517,6 +535,16 @@ function migrateV2(s) {
   s.version = 3;
 }
 
+// Version 3 quarries had no tool wear, shoring or floodwater.
+function migrateV3(s) {
+  for (const b of s.businesses) {
+    if (!b.quarry) continue;
+    Object.assign(b.quarry, { tools: b.quarry.tools ?? 100, supports: b.quarry.supports ?? 100, water: b.quarry.water ?? 0 });
+    b.autoCare = b.autoCare ?? false;
+  }
+  s.version = 4;
+}
+
 // Re-exported so the UI needs only this module.
 export {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, orderPayment,
@@ -528,4 +556,6 @@ export {
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,
   dailyWage: Q.dailyWage, repTier: Q.repTier, isRestDay: Q.isRestDay, reserve: Q.contractReserve,
+  seasonOf: Q.seasonOf, season: Q.season, toolMult: Q.toolMult, waterMult: Q.waterMult, caveChance: Q.caveChance,
+  mendQuote: Q.mendQuote, shoreQuote: Q.shoreQuote, pitCount,
 };

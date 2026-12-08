@@ -16,6 +16,10 @@ export const ITEM_STYLE = {
   table: { color: '#8a5a2b', h: 6 },
   hearth: { color: '#7d7a75', h: 12 },
   stool: { color: '#9b6a35', h: 4 },
+  // Quarry pit upgrades.
+  sorter: { color: '#8a6a45', h: 6 },
+  shed: { color: '#6e5a44', h: 12 },
+  pump: { color: '#5d6d7e', h: 10 },
 };
 
 // Small details on top of a piece of furniture.
@@ -29,6 +33,9 @@ export function decorate(ctx, type, top) {
   if (type === 'chest') { ctx.fillStyle = '#e0c060'; ctx.fillRect(cx - 1, cy - 1, 2, 2); }
   if (type === 'bed') { ctx.fillStyle = '#efe6d6'; ctx.fillRect(cx - 4, cy - 1, 3, 2); }
   if (type === 'hearth') { ctx.fillStyle = '#e8692c'; ctx.fillRect(cx - 1, cy - 1, 3, 2); }
+  if (type === 'sorter') { ctx.fillStyle = '#b9b3a6'; ctx.fillRect(cx - 4, cy - 1, 3, 2); ctx.fillStyle = '#e8e2d2'; ctx.fillRect(cx + 1, cy - 1, 3, 2); }
+  if (type === 'shed') { ctx.fillStyle = '#4d4f57'; ctx.fillRect(cx - 5, cy - 2, 10, 3); }
+  if (type === 'pump') { ctx.fillStyle = '#2b2f36'; ctx.fillRect(cx - 1, cy - 6, 2, 6); ctx.fillStyle = '#4a90c8'; ctx.fillRect(cx + 1, cy - 1, 3, 2); }
 }
 
 // Furniture for homes, which have no business layout of their own.
@@ -156,8 +163,15 @@ export function drawPitHole(ctx, r, q, workers, close, salt = 0) {
     ctx.fillStyle = '#1e1c19';
     ctx.fillRect(Math.round(c.x - 3), Math.round(c.y + levels * step - 1), 6, 3);
   }
+  // Floodwater pooled on the pit floor.
+  if (q && q.layer > 0 && q.water > 5) {
+    ctx.globalAlpha = Math.min(0.75, 0.2 + q.water / 150);
+    drawFootprint(ctx, r.x, r.y, r.w, r.h, '#3f7fb5', null, mouthIns + (levels - 1) * insStep, -(levels * step - 1));
+    ctx.globalAlpha = 1;
+  }
   const floorIns = mouthIns + levels * insStep;
-  for (let i = 0; i < workers; i++) {
+  for (let i = 0; i < workers.length; i++) {
+    if (workers[i]) continue; // hurt: off work
     const fx = r.x + floorIns + (0.15 + 0.7 * hash(i, salt, 3)) * (r.w - 2 * floorIns);
     const fy = r.y + floorIns + (0.15 + 0.7 * hash(salt, i, 5)) * (r.h - 2 * floorIns);
     const p = toScreen(fx, fy);
@@ -171,10 +185,11 @@ export function drawQuarry(ctx, b, biz, { selected, close }) {
   const { pit, house } = quarryRects(b, biz);
   // Gravel yard over the whole plot.
   drawFootprint(ctx, b.x, b.y, b.w, b.h, '#a39b8b', '#6f685c', 0.03);
-  drawPitHole(ctx, pit, biz.quarry, biz.workers, close, b.id);
+  drawPitHole(ctx, pit, biz.quarry, (biz.crew || []).map((w) => !!w.hurt), close, b.id);
   // Winches stand on the rim, placed where they are in the pit's own layout.
   if (biz.pit) {
     for (const it of biz.pit.items) {
+      if (it.type !== 'winch') continue;
       const fx = (it.x + 0.5) / biz.pit.w;
       const fy = (it.y + 0.5) / biz.pit.h;
       // Push each winch out to the nearest rim so it overlooks the hole.

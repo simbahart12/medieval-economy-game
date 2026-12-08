@@ -112,6 +112,12 @@ function drawPitShell(ctx, part, biz) {
       drawTile(ctx, part.ox + x, part.oy + y, shade(ROCK, 0.88 + n * 0.12), 'rgba(0,0,0,0.15)');
     }
   }
+  const q = biz.quarry;
+  if (q && q.layer > 0 && q.water > 5) {
+    ctx.globalAlpha = Math.min(0.7, 0.15 + q.water / 150);
+    drawFootprint(ctx, part.ox, part.oy, g.w, g.h, '#3f7fb5', null);
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
 }
 
@@ -148,6 +154,7 @@ function drawCrew(ctx, biz, part) {
   ctx.save();
   ctx.translate(0, part.drop);
   for (let i = 0; i < biz.workers; i++) {
+    if (biz.crew && biz.crew[i] && biz.crew[i].hurt) continue; // off work
     // Spread the miners over cells that have no winch.
     for (let k = 0; k < 12; k++) {
       const x = Math.floor(hash(i, k, 11) * g.w);

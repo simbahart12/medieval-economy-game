@@ -7,7 +7,7 @@ import * as D from './dev.js';
 export const ACTIONS = {
   endDay: G.endDay, hire: G.hire, fire: G.fire,
   quarryDig: G.quarryDig, quarryFace: G.quarryFace, quarryJob: G.quarryJob, quarryPay: G.quarryPay,
-  quarryRestDay: G.quarryRestDay, quarryAle: G.quarryAle, quarryTrain: G.quarryTrain,
+  quarryRestDay: G.quarryRestDay, quarryMend: G.quarryMend, quarryShore: G.quarryShore, quarryAutoCare: G.quarryAutoCare, quarryAle: G.quarryAle, quarryTrain: G.quarryTrain,
   contractAccept: G.contractAccept, contractDecline: G.contractDecline, contractDeliver: G.contractDeliver,
   changePlan: G.changePlan, setFlag: G.setFlag, buy: G.buy, sell: G.sell,
   playerAcceptOrder: G.playerAcceptOrder, commissionWorkshop: G.commissionWorkshop, requestExpansion: G.requestExpansion,

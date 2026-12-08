@@ -249,6 +249,8 @@ const actions = {
   qDig: () => result(act('quarryDig', focusBiz().id), 'Digging started. Set one or more miners to Dig.'),
   qJob: (d) => result(act('quarryJob', focusBiz().id, Number(d.w), d.j)),
   qPay: (d) => result(act('quarryPay', focusBiz().id, d.p)),
+  qMend: () => result(act('quarryMend', focusBiz().id), 'Tools mended.'),
+  qShore: () => result(act('quarryShore', focusBiz().id), 'The pit is shored up.'),
   qAle: () => result(act('quarryAle', focusBiz().id), 'The crew cheers. Morale is up.'),
   qTrain: (d) => result(act('quarryTrain', focusBiz().id, Number(d.w)), 'Training paid for.'),
   cAccept: (d) => result(act('contractAccept', Number(d.id)), 'Contract taken.'),
@@ -337,6 +339,7 @@ document.addEventListener('change', (e) => {
     app.mktQuality = { ...(app.mktQuality || {}), [el.dataset.r]: el.value };
     render();
   }
+  if (el.dataset && el.dataset.act === 'qCare') result(act('quarryAutoCare', focusBiz().id, el.checked));
   if (el.dataset && el.dataset.act === 'qRest') result(act('quarryRestDay', focusBiz().id, el.checked));
 });
 document.addEventListener('keydown', (e) => {

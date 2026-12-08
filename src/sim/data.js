@@ -91,11 +91,14 @@ export const INTERIOR_ITEMS = {
   sign: { name: 'Sign', w: 1, h: 1, appeal: 3, cost: { plank: 2 }, info: '+3 appeal' },
   // Goes in a quarry pit, not a building.
   winch: { name: 'Winch', w: 1, h: 1, pit: true, cost: { beam: 2, plank: 2 }, info: '+10% stone and digging' },
+  sorter: { name: 'Sorting table', w: 2, h: 1, pit: true, cost: { plank: 6, block: 2 }, info: 'more Good and Fine stone' },
+  shed: { name: 'Stone shed', w: 2, h: 1, pit: true, storage: 60, cost: { beam: 3, plank: 6 }, info: '+60 storage' },
+  pump: { name: 'Pump', w: 1, h: 1, pit: true, cost: { beam: 2, plank: 4 }, info: 'drains floodwater' },
 };
 export const INTERIOR_ORDER = ['station', 'chest', 'rack', 'shelf', 'counter', 'sign'];
 // A quarry's building has no work stations: the pit sets the crew size.
 export const QUARRY_FLOOR_ORDER = ['chest', 'rack', 'shelf', 'counter', 'sign'];
-export const PIT_ORDER = ['winch'];
+export const PIT_ORDER = ['winch', 'sorter', 'shed', 'pump'];
 
 // Making a building's floor or a quarry pit bigger, one strip of tiles at a time.
 // Each strip is an order for a builder: materials per tile, plus build days.
@@ -159,6 +162,22 @@ export const QUARRY = {
   pitTilesPerMiner: 3, // the pit's size sets how many miners can work it
   winchBonus: 0.1, // each winch: +10% stone and shaft digging
   maxWinches: 4,
+  sorterEye: 0.05, // each sorting table turns this share of rough stone into better grades
+  maxSorters: 2,
+  // Tools wear as the crew works. Below 'blunt' condition, output drops toward minMult.
+  tools: { wearPerMiner: 1, blunt: 60, minMult: 0.55, mendCoinPerPoint: 0.25, mendPlankPer: 30 },
+  // Timber supports hold the pit walls. They rot faster the deeper you are.
+  // Cave-in chance a day = (layer + 1) x caveRisk x (1 - supports/100)^2.
+  supports: { wearBase: 0.8, wearPerLayer: 0.7, caveRisk: 0.03, logPer: 5, hurtDays: [3, 6], caveMorale: -15 },
+  // Water collects in the deepest layer (not the surface shelf). It slows work there.
+  water: { pumpRate: 7, maxPumps: 3 },
+  // How each season changes the quarry. water = floodwater added a day.
+  seasons: {
+    Spring: { output: 1, dig: 1, water: 5, morale: 0, customers: 1, note: 'Spring rains fill the pit with water.' },
+    Summer: { output: 1.1, dig: 1.1, water: -3, morale: 5, customers: 1.2, note: 'Long dry days: good working weather.' },
+    Autumn: { output: 1, dig: 1, water: 3, morale: 0, customers: 1, note: 'Autumn rain: watch the water.' },
+    Winter: { output: 0.75, dig: 0.6, water: -1, morale: -10, customers: 0.7, note: 'Frozen ground: slow work and a cold, grumpy crew.' },
+  },
   scrapYield: 0.25, // output share from a worked-out layer (rough stone only)
   // mix = share of rough, good, fine stone. yield = hauling speed. digWork = worker-days to reach it.
   layers: [

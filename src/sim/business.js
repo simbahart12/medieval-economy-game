@@ -4,7 +4,7 @@ import { defaultInterior, defaultPit, appealBonus } from './interior.js';
 import { rngNext, rngInt } from './rng.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool } from './accounts.js';
 import { marketBuy, marketSell, buyPrice, sellPrice } from './market.js';
-import { initQuarry, runQuarry, addWorker, removeWorker, npcQuarry, contractReserve } from './quarry.js';
+import { initQuarry, runQuarry, addWorker, removeWorker, npcQuarry, contractReserve, season } from './quarry.js';
 
 export function newId(state) {
   return state.nextId++;
@@ -144,16 +144,17 @@ export function hasShop(biz) {
 }
 
 // Walk-in customers: more shop floor and more appeal bring more of them.
-export function customersExpected(biz) {
+export function customersExpected(biz, state = null) {
   const tiles = biz.interior.w * biz.interior.h;
-  return tiles * CUSTOMERS.perFloorTile * (1 + appealBonus(biz));
+  const sea = state && biz.quarry ? season(state).customers : 1;
+  return tiles * CUSTOMERS.perFloorTile * (1 + appealBonus(biz)) * sea;
 }
 
 // Customers come in, buy the shop-only goods they want at the full price, and leave.
 export function serveCustomers(state, biz) {
   if (!hasShop(biz)) return;
   const hold = biz.owner === 'player' && TRADES[biz.trade].quarry ? contractReserve(state) : {};
-  const e = customersExpected(biz);
+  const e = customersExpected(biz, state);
   const came = Math.floor(e) + (rngNext(state) < e - Math.floor(e) ? 1 : 0);
   const wants = Object.entries(CUSTOMERS.wants);
   let served = 0;

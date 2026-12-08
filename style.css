@@ -103,6 +103,9 @@ th { font-size: 11px; color: var(--muted); font-weight: 400; }
 .log li.season { color: var(--accent); font-weight: 600; }
 .bar { height: 8px; background: #1f1b16; border-radius: 4px; overflow: hidden; }
 .bar div { height: 100%; background: var(--accent); }
+.bar.low div { background: #d9534f; }
+.bar.water div { background: #4a90c8; }
+.tag.bad { color: #ff8a80; }
 
 .palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
 .palette .item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 6px 8px; }
