@@ -165,8 +165,9 @@ test('miners gain skill and morale follows pay', () => {
 test('contracts: taking one holds stone back from sale and pays on delivery', () => {
   const s = G.newGame({ trade: 'miner', seed: 10 });
   const b = mine(s);
-  for (let i = 0; i < 10 && !s.contracts.some((c) => c.status === 'offer' && c.good === 'stone'); i++) G.endDay(s);
-  const c = s.contracts.find((x) => x.status === 'offer' && x.good === 'stone');
+  const isOrder = (x) => x.status === 'offer' && x.good === 'stone' && x.kind !== 'contract';
+  for (let i = 0; i < 40 && !s.contracts.some(isOrder); i++) G.endDay(s);
+  const c = s.contracts.find(isOrder);
   assert.ok(c, 'no rough stone offer appeared');
   assert.ok(G.contractAccept(s, c.id).ok);
   const rep = s.player.reputation;
@@ -404,4 +405,35 @@ test('saves with broken stock are repaired on load', () => {
   old.businesses.find((x) => x.trade === 'miner').stock = { plank: null, block: null };
   const loaded = G.loadFromJson(JSON.stringify(old));
   assert.equal(mine(loaded).stock.plank, 0);
+});
+
+test('contracts ask for a weekly share for 2 or 4 seasons and pay each week', () => {
+  const s = G.newGame({ trade: 'miner', seed: 41 });
+  const b = mine(s);
+  const want = (x) => x.status === 'offer' && x.kind === 'contract' && x.good === 'stone';
+  for (let i = 0; i < 60 && !s.contracts.some(want); i++) G.endDay(s);
+  const c = s.contracts.find(want);
+  assert.ok(c, 'no Rough stone contract offered');
+  assert.ok([2, 4].includes(c.seasons));
+  assert.ok(G.contractAccept(s, c.id).ok);
+  let paid = 0;
+  for (let i = 0; i < 7; i++) { G.endDay(s); for (const l of b.ledger.last) if (l.label === 'Contract (weekly)') paid += l.amount; }
+  assert.equal(c.week, 1);
+  assert.equal(paid, c.payWeek, 'a full week should be paid in full');
+  assert.equal(c.weekDelivered, 0);
+});
+
+test('short weeks cost reputation and too many cancel the contract', () => {
+  const s = G.newGame({ trade: 'miner', seed: 42 });
+  const b = mine(s);
+  const want = (x) => x.status === 'offer' && x.kind === 'contract';
+  for (let i = 0; i < 60 && !s.contracts.some(want); i++) G.endDay(s);
+  const c = s.contracts.find(want);
+  assert.ok(G.contractAccept(s, c.id).ok);
+  while (b.workers) G.fire(s, b.id);
+  b.stock = {};
+  const rep = s.player.reputation;
+  for (let i = 0; i < 7 * c.weeks && c.status === 'active'; i++) { b.stock[c.good] = 0; G.endDay(s); }
+  assert.equal(c.status, 'failed');
+  assert.ok(s.player.reputation < rep);
 });

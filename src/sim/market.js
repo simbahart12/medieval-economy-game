@@ -35,7 +35,7 @@ function shopSellers(state, good, buyer) {
     if (b === buyer || !b.pit) continue;
     let spare = b.stock[good] || 0;
     if (b.owner === 'player' && state.contracts) {
-      for (const c of state.contracts) if (c.status === 'active' && c.good === good) spare -= c.qty - c.delivered;
+      for (const c of state.contracts) if (c.status === 'active' && c.good === good) spare -= c.kind === 'contract' ? Math.max(0, c.perWeek - c.weekDelivered) : c.qty - c.delivered;
     }
     if (spare > 0) out.push({ biz: b, spare });
   }

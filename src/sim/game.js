@@ -292,11 +292,10 @@ export function contractDeliver(state, id) {
   const b = playerBusinesses(state).find((x) => x.quarry);
   const c = state.contracts.find((x) => x.id === id);
   if (!b || !c || c.status !== 'active') return { ok: false, reason: 'Nothing to deliver' };
-  const n = Math.min(b.stock[c.good] || 0, c.qty - c.delivered);
+  if (!Q.jobNeed(c)) return { ok: false, reason: 'This week\'s share is already delivered' };
+  const n = Q.deliverTo(b, c);
   if (n <= 0) return { ok: false, reason: `You have no ${goodName(c.good)} in stock` };
-  b.stock[c.good] -= n;
-  c.delivered += n;
-  if (c.delivered >= c.qty) Q.finishContract(state, b, c);
+  if (!Q.isContract(c) && c.delivered >= c.qty) Q.finishContract(state, b, c);
   return { ok: true, count: n };
 }
 
@@ -564,6 +563,7 @@ export {
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,
   dailyWage: Q.dailyWage, repTier: Q.repTier, isRestDay: Q.isRestDay, reserve: Q.contractReserve,
+  isContract: Q.isContract, jobNeed: Q.jobNeed,
   seasonOf: Q.seasonOf, season: Q.season, toolMult: Q.toolMult, waterMult: Q.waterMult, caveChance: Q.caveChance,
   mendQuote: Q.mendQuote, shoreQuote: Q.shoreQuote, pitCount,
 };

@@ -248,8 +248,8 @@ const actions = {
     act('endDay');
     save();
     const fresh = app.state.log.slice(0, Math.max(0, app.state.log.indexOf(prevTop)));
-    const n = fresh.filter((l) => l.kind === 'good' || l.kind === 'season' || l.kind === 'bad');
-    for (const l of n.slice(0, 2)) toast(l.text, l.kind === 'bad' ? 'bad' : 'good');
+    const n = fresh.filter((l) => ['good', 'season', 'bad', 'offer'].includes(l.kind));
+    for (const l of n.slice(0, 2)) toast(l.text, l.kind === 'bad' ? 'bad' : l.kind === 'offer' ? 'offer' : 'good');
     render();
   },
   hire: () => result(act('hire', focusBiz().id)),
@@ -262,7 +262,7 @@ const actions = {
   qShore: () => result(act('quarryShore', focusBiz().id), 'The pit is shored up.'),
   qAle: () => result(act('quarryAle', focusBiz().id), 'The crew cheers. Morale is up.'),
   qTrain: (d) => result(act('quarryTrain', focusBiz().id, Number(d.w)), 'Training paid for.'),
-  cAccept: (d) => result(act('contractAccept', Number(d.id)), 'Contract taken.'),
+  cAccept: (d) => result(act('contractAccept', Number(d.id)), 'Job taken. Stone is handed over each evening.'),
   cDecline: (d) => result(act('contractDecline', Number(d.id))),
   cDeliver: (d) => result(act('contractDeliver', Number(d.id))),
   plan: (d) => result(act('changePlan', focusBiz().id, d.r, Number(d.d))),

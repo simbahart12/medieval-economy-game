@@ -223,6 +223,12 @@ export const QUARRY = {
   contractDays: [8, 15],
   contractQty: { stone: [30, 60], goodstone: [12, 30], finestone: [4, 12] },
   contractPremium: 1.4, // pay = qty x base price x this, plus reputation bonus
+  // Contracts: a steady weekly supply for a number of seasons.
+  supplyChance: 0.5, // share of new offers that are contracts rather than buy orders
+  supplyQty: { stone: [8, 18], goodstone: [4, 9], finestone: [2, 5] }, // per week
+  supplySeasons: [2, 4],
+  supplyPremium: 1.25, // a little less per stone than a buy order, but steady
+  supply: { missRep: 3, cancelShare: 0.34, repPerSeason: 3 },
   repPremiumDiv: 250, // +0.4 at 100 reputation
   startRep: 20,
   repGain: 4,

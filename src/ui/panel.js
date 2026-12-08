@@ -29,9 +29,9 @@ export function headerHtml(app) {
 // Tab bar used on phones, where the panel shows one group of cards at a time.
 export function tabsHtml(app) {
   if (app.scene === 'interior') return '';
-  const open = G.activeOrders(app.state).filter((o) => o.status === 'open').length
-    + (G.playerBusinesses(app.state).some((b) => b.quarry) ? (app.state.contracts || []).filter((c) => c.status === 'offer').length : 0);
-  const tabs = [['you', 'Business'], ['market', 'Market'], ['orders', open ? `Orders (${open})` : 'Orders'], ['town', 'Town']];
+  const open = G.activeOrders(app.state).filter((o) => o.status === 'open').length;
+  const offers = offersWaiting(app.state);
+  const tabs = [['you', offers ? `Business <span class="badge">${offers}</span>` : 'Business'], ['market', 'Market'], ['orders', open ? `Orders (${open})` : 'Orders'], ['town', 'Town']];
   return tabs.map(([id, label]) => `<button class="${app.tab === id ? 'on' : ''}" data-act="tab" data-t="${id}">${label}</button>`).join('');
 }
 
@@ -43,11 +43,14 @@ export function panelHtml(app) {
   if (app.placing) parts.push(placingCard(app));
   if (app.selectedBuildingId) parts.push(selectedCard(app));
   const tab = (html, t) => html.replace('<section ', `<section data-tab="${t}" `);
+  const jobs = contractsCard(app);
+  // Waiting offers go to the top, so they are hard to miss.
+  if (offersWaiting(s)) parts.push(tab(jobs, 'you'));
   parts.push(tab(businessCard(app), 'you'));
+  if (!offersWaiting(s)) parts.push(tab(jobs, 'you'));
   parts.push(tab(ledgerCard(app), 'you'));
   parts.push(tab(marketCard(app), 'market'));
   parts.push(tab(boardCard(app), 'market'));
-  parts.push(tab(contractsCard(app), 'orders'));
   parts.push(tab(noticeCard(app), 'orders'));
   parts.push(tab(townCard(app), 'town'));
   parts.push(tab(logCard(app), 'town'));
@@ -195,33 +198,53 @@ function quarryWork(app, biz) {
       <button class="sm" data-act="qAle" ${aleWait > 0 ? 'disabled' : ''}>${aleWait > 0 ? `Ale in ${aleWait}d` : `Ale · ${biz.workers * Qc.aleCost}`}</button></div>`;
 }
 
+function offersWaiting(s) {
+  return G.playerBusinesses(s).some((b) => b.quarry) ? (s.contracts || []).filter((c) => c.status === 'offer').length : 0;
+}
+
 function contractsCard(app) {
   const s = app.state;
   const biz = G.playerBusinesses(s).find((b) => b.quarry);
   if (!biz) return '';
   const rep = s.player.reputation;
   const tier = G.quarry.repTier(rep);
-  const list = s.contracts.filter((c) => c.status === 'offer' || c.status === 'active');
+  const offers = s.contracts.filter((c) => c.status === 'offer');
+  const active = s.contracts.filter((c) => c.status === 'active');
   const recent = s.contracts.filter((c) => c.status === 'done' || c.status === 'failed').slice(-3).reverse();
-  const row = (c) => {
+  const kindTag = (c) => G.quarry.isContract(c) ? '<span class="tag">Contract</span>' : '<span class="tag">Buy order</span>';
+  const offerRow = (c) => {
     const g = goodName(c.good);
-    if (c.status === 'offer') {
-      const left = G.QUARRY.offerDays - (s.day - c.posted);
-      return `<div class="order"><div><b>${esc(c.client)}</b> · ${c.qty} ${esc(g)} · pays ${c.pay}
-        <div class="muted">For ${esc(c.note)}. ${c.days} days to deliver once taken. Offer ends in ${left} day${left === 1 ? '' : 's'}.</div></div>
-        <span class="btns"><button class="sm" data-act="cAccept" data-id="${c.id}">Take</button><button class="sm" data-act="cDecline" data-id="${c.id}">No</button></span></div>`;
-    }
-    const days = c.due - s.day;
-    const have = biz.stock[c.good] || 0;
-    return `<div class="order hl"><div><b>${esc(c.client)}</b> · ${c.delivered} of ${c.qty} ${esc(g)} · pays ${c.pay}
-      <div class="${days <= 2 ? 'warn' : 'muted'}">Due in ${days} day${days === 1 ? '' : 's'}. You have ${have} in stock; it is handed over each evening and kept back from sale.</div></div>
-      <button class="sm" data-act="cDeliver" data-id="${c.id}" ${have ? '' : 'disabled'}>Deliver now</button></div>`;
+    const left = G.QUARRY.offerDays - (s.day - c.posted);
+    const what = G.quarry.isContract(c)
+      ? `${c.perWeek} ${esc(g)} every week · ${c.payWeek} coin a week<div class="muted">For ${esc(c.note)}. Runs ${c.seasons} seasons (${c.weeks} weeks, ${c.pay} coin in all). Short weeks cost reputation.`
+      : `${c.qty} ${esc(g)} · pays ${c.pay}<div class="muted">For ${esc(c.note)}. ${c.days} days to deliver once taken.`;
+    return `<div class="order new"><div>${kindTag(c)} <b>${esc(c.client)}</b> · ${what} Offer ends in ${left} day${left === 1 ? '' : 's'}.</div></div>
+      <span class="btns"><button class="sm primary" data-act="cAccept" data-id="${c.id}">Take</button><button class="sm" data-act="cDecline" data-id="${c.id}">No</button></span></div>`;
   };
-  return `<section class="card"><h2>Stone contracts</h2>
-    <p>Reputation <b>${rep}</b> · ${esc(tier.name)}. Better reputation brings bigger, better-paying jobs and new clients.</p>
+  const activeRow = (c) => {
+    const g = goodName(c.good);
+    const have = biz.stock[c.good] || 0;
+    const need = G.quarry.jobNeed(c);
+    let body;
+    if (G.quarry.isContract(c)) {
+      const days = c.nextCheck - s.day + 1;
+      body = `${c.weekDelivered} of ${c.perWeek} ${esc(g)} this week · week ${c.week + 1} of ${c.weeks}
+        <div class="${need && days <= 2 ? 'warn' : 'muted'}">${need ? `${need} more due in ${days} day${days === 1 ? '' : 's'}` : 'This week is covered'}. ${c.missed ? `${c.missed} short week${c.missed === 1 ? '' : 's'} so far. ` : ''}Pays ${c.payWeek} a week.</div>`;
+    } else {
+      const days = c.due - s.day;
+      body = `${c.delivered} of ${c.qty} ${esc(g)} · pays ${c.pay}
+        <div class="${days <= 2 ? 'warn' : 'muted'}">Due in ${days} day${days === 1 ? '' : 's'}.</div>`;
+    }
+    return `<div class="order hl"><div>${kindTag(c)} <b>${esc(c.client)}</b> · ${body}<div class="muted">You have ${have} in stock. It is handed over each evening and kept back from sale.</div></div>
+      <button class="sm" data-act="cDeliver" data-id="${c.id}" ${have && need ? '' : 'disabled'}>Deliver now</button></div>`;
+  };
+  return `<section class="card" id="jobs"><h2>Stone jobs ${offers.length ? `<span class="badge">${offers.length} new</span>` : ''}</h2>
+    <p>Reputation <b>${rep}</b> · ${esc(tier.name)}. Better reputation brings bigger, better-paying jobs and new clients (the sculptor at 30, the lord's steward at 45).</p>
     <div class="bar"><div style="width:${rep}%"></div></div>
-    ${list.length ? list.map(row).join('') : '<p class="muted">No offers right now. New ones arrive every few days.</p>'}
-    ${recent.length ? `<p class="muted">${recent.map((c) => `${c.status === 'done' ? 'Done' : 'Missed'}: ${esc(c.client)}`).join(' · ')}</p>` : ''}
+    <p class="muted"><b>Buy orders</b> want one lump of stone by a deadline. <b>Contracts</b> want a set amount every week for 2 or 4 seasons and pay weekly. You can run ${G.QUARRY.maxActive} jobs at once (${active.length} running).</p>
+    ${offers.length ? `<h3>Offers</h3>${offers.map(offerRow).join('')}` : '<p class="muted">No offers right now. New ones arrive every few days.</p>'}
+    ${active.length ? `<h3>Running</h3>${active.map(activeRow).join('')}` : ''}
+    ${recent.length ? `<p class="muted">${recent.map((c) => `${c.status === 'done' ? 'Done' : 'Failed'}: ${esc(c.client)}`).join(' · ')}</p>` : ''}
   </section>`;
 }
 

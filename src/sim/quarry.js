@@ -424,19 +424,34 @@ export function repTier(rep) {
   return t;
 }
 
+// Two kinds of stone job:
+//  - a buy order (kind 'order', also old saves with no kind): one lump of stone by a deadline;
+//  - a contract (kind 'contract'): a set amount every week for 2 or 4 seasons, paid weekly.
+export const isContract = (c) => c.kind === 'contract';
+
+// What still has to be handed over: the rest of an order, or the rest of this week's share.
+export function jobNeed(c) {
+  return isContract(c) ? Math.max(0, c.perWeek - c.weekDelivered) : Math.max(0, c.qty - c.delivered);
+}
+
 export function contractReserve(state) {
   const need = {};
   for (const c of state.contracts || []) {
-    if (c.status === 'active') need[c.good] = (need[c.good] || 0) + c.qty - c.delivered;
+    if (c.status === 'active') need[c.good] = (need[c.good] || 0) + jobNeed(c);
   }
   return need;
 }
 
-function offerContract(state) {
+function pickClient(state, goodsFilter = null) {
   const rep = state.player.reputation;
   const clients = QUARRY.clients.filter((c) => rep >= (c.minRep || 0));
   const cl = clients[rngInt(state, clients.length)];
   const good = cl.goods[rngInt(state, cl.goods.length)];
+  return { cl, good, rep };
+}
+
+function offerOrder(state) {
+  const { cl, good, rep } = pickClient(state);
   const [lo, hi] = QUARRY.contractQty[good];
   const scale = 1 + rep / 100;
   const qty = Math.round((lo + rngInt(state, hi - lo + 1)) * scale);
@@ -444,11 +459,73 @@ function offerContract(state) {
   const premium = QUARRY.contractPremium + rep / QUARRY.repPremiumDiv;
   const pay = Math.round(qty * GOODS[good].base * premium);
   const c = {
-    id: state.nextId++, client: cl.name, note: cl.note, good, qty, delivered: 0,
+    id: state.nextId++, kind: 'order', client: cl.name, note: cl.note, good, qty, delivered: 0,
     days, pay, posted: state.day, due: null, status: 'offer',
   };
   state.contracts.push(c);
   return c;
+}
+
+function offerSupply(state) {
+  const { cl, good, rep } = pickClient(state);
+  const [lo, hi] = QUARRY.supplyQty[good];
+  const perWeek = Math.round((lo + rngInt(state, hi - lo + 1)) * (1 + rep / 100));
+  const seasons = QUARRY.supplySeasons[rngInt(state, QUARRY.supplySeasons.length)];
+  const weeks = Math.round((seasons * CONFIG.daysPerSeason) / CONFIG.daysPerWeek);
+  const premium = QUARRY.supplyPremium + rep / QUARRY.repPremiumDiv;
+  const payWeek = Math.round(perWeek * GOODS[good].base * premium);
+  const c = {
+    id: state.nextId++, kind: 'contract', client: cl.name, note: cl.note, good, perWeek, seasons, weeks,
+    week: 0, weekDelivered: 0, missed: 0, payWeek, qty: perWeek * weeks, delivered: 0, pay: payWeek * weeks,
+    posted: state.day, due: null, nextCheck: null, status: 'offer',
+  };
+  state.contracts.push(c);
+  return c;
+}
+
+export function jobSummary(c) {
+  return isContract(c)
+    ? `${c.client} wants ${c.perWeek} ${goodName(c.good)} every week for ${c.seasons} seasons, paying ${c.payWeek} coin a week.`
+    : `${c.client} wants ${c.qty} ${goodName(c.good)} for ${c.note}. Pays ${c.pay} coin.`;
+}
+
+// Hand stone over to one job, as much as it still needs.
+export function deliverTo(miner, c) {
+  const n = Math.min(miner.stock[c.good] || 0, jobNeed(c));
+  if (n <= 0) return 0;
+  miner.stock[c.good] -= n;
+  c.delivered += n;
+  if (isContract(c)) c.weekDelivered += n;
+  return n;
+}
+
+// The end of a contract week: pay for what came, or count a missed week.
+function settleWeek(state, miner, c) {
+  const S = QUARRY.supply;
+  if (c.weekDelivered >= c.perWeek) {
+    addCoin(state, miner, c.payWeek, 'Contract (weekly)');
+  } else {
+    const part = Math.round((c.payWeek * c.weekDelivered / c.perWeek) * QUARRY.failPayShare);
+    if (part > 0) addCoin(state, miner, part, 'Contract (short week)');
+    c.missed++;
+    changeRep(state, -S.missRep);
+    addLog(state, `Short week: ${c.client} got ${c.weekDelivered} of ${c.perWeek} ${goodName(c.good)}${part ? ` and paid only ${part}` : ' and paid nothing'}. Reputation −${S.missRep}.`, 'bad');
+  }
+  c.week++;
+  c.weekDelivered = 0;
+  c.nextCheck += CONFIG.daysPerWeek;
+  if (c.missed > Math.floor(c.weeks * S.cancelShare)) {
+    c.status = 'failed';
+    c.closed = state.day;
+    changeRep(state, -QUARRY.repLoss);
+    addLog(state, `${c.client} cancelled your contract after too many short weeks. Reputation −${QUARRY.repLoss}.`, 'bad');
+  } else if (c.week >= c.weeks) {
+    c.status = 'done';
+    c.closed = state.day;
+    const gain = QUARRY.repGain + c.seasons * S.repPerSeason - c.missed;
+    changeRep(state, Math.max(1, gain));
+    addLog(state, `Contract complete: ${c.weeks} weeks of ${goodName(c.good)} for ${c.client}. Reputation +${Math.max(1, gain)}.`, 'good');
+  }
 }
 
 export function contractsDaily(state, miner) {
@@ -457,25 +534,23 @@ export function contractsDaily(state, miner) {
   for (const c of list) {
     if (c.status === 'offer' && state.day - c.posted >= QUARRY.offerDays) c.status = 'expired';
   }
-  // Deliver from stock toward active contracts, oldest first.
+  // Deliver from stock, oldest job first.
   if (miner) for (const c of list) {
     if (c.status !== 'active') continue;
-    const n = Math.min(miner.stock[c.good] || 0, c.qty - c.delivered);
-    if (n > 0) {
-      miner.stock[c.good] -= n;
-      c.delivered += n;
-    }
-    if (c.delivered >= c.qty) finishContract(state, miner, c);
+    deliverTo(miner, c);
+    if (!isContract(c) && c.delivered >= c.qty) finishContract(state, miner, c);
   }
-  // Deadlines.
+  // Deadlines and contract weeks.
   for (const c of list) {
-    if (c.status === 'active' && state.day >= c.due) failContract(state, miner, c);
+    if (c.status !== 'active') continue;
+    if (isContract(c)) { if (state.day >= c.nextCheck) settleWeek(state, miner, c); }
+    else if (state.day >= c.due) failContract(state, miner, c);
   }
-  // New offers.
+  // New offers: buy orders and contracts take turns at random.
   const offers = list.filter((c) => c.status === 'offer').length;
   if (offers < QUARRY.maxOffers && state.day % QUARRY.offerEvery === 0) {
-    const c = offerContract(state);
-    addLog(state, `${c.client} wants ${c.qty} ${goodName(c.good)} for ${c.note}. Pays ${c.pay} coin.`);
+    const c = rngNext(state) < QUARRY.supplyChance ? offerSupply(state) : offerOrder(state);
+    addLog(state, `New ${isContract(c) ? 'contract' : 'buy order'}: ${jobSummary(c)}`, 'offer');
   }
   // Keep the list short.
   state.contracts = list.filter((c) => ['offer', 'active'].includes(c.status) || state.day - (c.closed ?? c.posted) < 10);
@@ -484,17 +559,17 @@ export function contractsDaily(state, miner) {
 export function finishContract(state, miner, c) {
   c.status = 'done';
   c.closed = state.day;
-  addCoin(state, miner, c.pay, 'Contract paid');
+  addCoin(state, miner, c.pay, 'Buy order paid');
   const gain = QUARRY.repGain + Math.floor(c.qty * GOODS[c.good].base / 100);
   changeRep(state, gain);
-  addLog(state, `Contract done: ${c.client} paid ${c.pay} coin for the ${goodName(c.good)}. Reputation +${gain}.`, 'good');
+  addLog(state, `Buy order done: ${c.client} paid ${c.pay} coin for the ${goodName(c.good)}. Reputation +${gain}.`, 'good');
 }
 
 function failContract(state, miner, c) {
   c.status = 'failed';
   c.closed = state.day;
   const partial = Math.round((c.pay * c.delivered / c.qty) * QUARRY.failPayShare);
-  if (partial > 0 && miner) addCoin(state, miner, partial, 'Contract (part paid)');
+  if (partial > 0 && miner) addCoin(state, miner, partial, 'Buy order (part paid)');
   changeRep(state, -QUARRY.repLoss);
   addLog(state, `Missed deadline: ${c.client} got ${c.delivered} of ${c.qty} ${goodName(c.good)}${partial ? ` and paid only ${partial} coin` : ''}. Reputation −${QUARRY.repLoss}.`, 'bad');
 }
@@ -510,9 +585,10 @@ export function acceptContract(state, contractId) {
   const c = state.contracts.find((x) => x.id === contractId);
   if (!c || c.status !== 'offer') return { ok: false, reason: 'That offer is gone' };
   const active = state.contracts.filter((x) => x.status === 'active').length;
-  if (active >= QUARRY.maxActive) return { ok: false, reason: `You can only juggle ${QUARRY.maxActive} contracts at once` };
+  if (active >= QUARRY.maxActive) return { ok: false, reason: `You can only juggle ${QUARRY.maxActive} jobs at once` };
   c.status = 'active';
-  c.due = state.day + c.days;
+  if (isContract(c)) c.nextCheck = state.day + CONFIG.daysPerWeek - 1; // settled at the end of the 7th working day
+  else c.due = state.day + c.days;
   return { ok: true };
 }
 
