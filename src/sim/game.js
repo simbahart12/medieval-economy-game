@@ -3,7 +3,7 @@
 // The state is plain JSON, which is also the save file format.
 import {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS, LAYOUT,
-  GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, goodName,
+  GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, CLAIMS, goodName,
 } from './data.js';
 import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
@@ -19,8 +19,9 @@ import {
   expireOrders, addLog, activeOrders, getBuilding, orderPayment, orderSpec, postExpansion, expansionSpec, pendingExpansion,
 } from './construction.js';
 import * as Q from './quarry.js';
+import * as C from './claims.js';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -46,6 +47,7 @@ export function newGame({ trade, seed = Date.now() % 1e9 }) {
     businesses: [],
     orders: [],
     contracts: [],
+    claims: C.makeClaims(),
     log: [],
     stats: { built: 0, builtAtSeasonStart: 0 },
   };
@@ -73,7 +75,10 @@ export function netWorth(state) {
   let n = state.player.coin;
   for (const b of playerBusinesses(state)) {
     for (const [g, q] of Object.entries(b.stock)) n += q * sellPrice(state, g, b);
+    for (const [g, q] of Object.entries(Q.onTheRoad(b))) n += q * sellPrice(state, g, b);
   }
+  // Claims keep their purchase price as land.
+  for (const c of state.claims || []) if (playerBusinesses(state).some((b) => b.id === c.owner)) n += c.price;
   return Math.round(n);
 }
 
@@ -136,6 +141,7 @@ export function endDay(state) {
       if (b.owner === 'npc') npcWeeklyReview(state, b);
       b.weekNet = 0;
     }
+    C.claimsWeekly(state, addLog);
   }
   // 7. Prices move.
   updatePrices(state);
@@ -155,7 +161,10 @@ export function endDay(state) {
     }
   } else state.player.debtDays = 0;
 
-  if (state.day % CONFIG.daysPerSeason === 0) seasonReport(state);
+  if (state.day % CONFIG.daysPerSeason === 0) {
+    C.claimsSeasonly(state, addLog);
+    seasonReport(state);
+  }
   state.day++;
   return state;
 }
@@ -237,17 +246,33 @@ function ownQuarry(state, bizId) {
 }
 const noQuarry = { ok: false, reason: 'Not your quarry' };
 
-export function quarryDig(state, bizId) {
+export function quarryDig(state, bizId, siteId = null) {
   const b = ownQuarry(state, bizId);
-  return b ? Q.startDig(state, b) : noQuarry;
+  return b ? Q.startDig(state, b, siteId) : noQuarry;
 }
-export function quarryFace(state, bizId, face) {
+export function quarryFace(state, bizId, face, siteId = null) {
   const b = ownQuarry(state, bizId);
-  return b ? Q.setFace(b, face) : noQuarry;
+  return b ? Q.setFace(state, b, face, siteId) : noQuarry;
 }
 export function quarryJob(state, bizId, workerId, job) {
   const b = ownQuarry(state, bizId);
-  return b ? Q.setJob(b, workerId, job) : noQuarry;
+  return b ? Q.setJob(state, b, workerId, job) : noQuarry;
+}
+// Send a miner to the town pit (siteId null) or to one of your claims.
+export function quarrySite(state, bizId, workerId, siteId) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.setSite(state, b, workerId, siteId) : noQuarry;
+}
+export function claimBuy(state, bizId, claimId) {
+  const b = ownQuarry(state, bizId);
+  if (!b) return { ok: false, reason: 'Only a quarry can work a claim' };
+  const r = C.buyClaim(state, b, claimId);
+  if (r.ok) addLog(state, `You bought the ${C.getClaim(state, claimId).name} claim. Send miners there from the crew list.`, 'good');
+  return r;
+}
+export function claimPit(state, bizId, claimId) {
+  const b = ownQuarry(state, bizId);
+  return b ? C.openPit(state, b, claimId) : noQuarry;
 }
 export function quarryPay(state, bizId, level) {
   const b = ownQuarry(state, bizId);
@@ -480,6 +505,7 @@ export function loadFromJson(json) {
   if (s && s.version === 2) migrateV2(s);
   if (s && s.version === 3) migrateV3(s);
   if (s && s.version === 4) migrateV4(s);
+  if (s && s.version === 5) migrateV5(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -559,6 +585,12 @@ function migrateV4(s) {
   s.version = 5;
 }
 
+// Version 5 had no claims outside town.
+function migrateV5(s) {
+  s.claims = C.makeClaims();
+  s.version = 6;
+}
+
 // Move the shop door along the front row.
 export function moveDoor(state, bizId, x) {
   const b = ownBiz(state, bizId);
@@ -577,12 +609,14 @@ export {
   housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
   canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
   sellPrice, buyPrice, QUARRY, goodName, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS,
-  orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount, shopLayout, doorCell, LAYOUT,
+  orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount, shopLayout, doorCell, LAYOUT, CLAIMS,
 };
+export const claims = { at: C.claimAt, get: C.getClaim, pitCost: C.pitCost, stoneLeft: C.stoneLeft };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,
   dailyWage: Q.dailyWage, repTier: Q.repTier, isRestDay: Q.isRestDay, reserve: Q.contractReserve,
   isContract: Q.isContract, jobNeed: Q.jobNeed,
   seasonOf: Q.seasonOf, season: Q.season, toolMult: Q.toolMult, waterMult: Q.waterMult, caveChance: Q.caveChance,
   mendQuote: Q.mendQuote, shoreQuote: Q.shoreQuote, pitCount,
+  sitesOf: Q.sitesOf, siteOf: Q.siteOf, siteCap: Q.siteCap, crewAt: Q.crewAt, onTheRoad: Q.onTheRoad, layerMix: Q.layerMix, ownedClaims: Q.ownedClaims,
 };

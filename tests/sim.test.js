@@ -486,3 +486,65 @@ test('the door can move along the front row, and old saves get one', () => {
   const loaded = G.loadFromJson(JSON.stringify(old));
   for (const x of loaded.businesses) assert.ok(x.interior.doorX != null);
 });
+
+test('claims: buy one, open pits (each dearer), send miners, and stone arrives by cart', () => {
+  const s = G.newGame({ trade: 'miner', seed: 61 });
+  const b = mine(s);
+  s.player.coin = 5000;
+  const slots = G.workerSlots(b);
+  const far = s.claims.find((c) => c.travel === 2);
+  assert.ok(G.claimBuy(s, b.id, far.id).ok);
+  assert.equal(G.workerSlots(b), slots + G.CLAIMS.minersPerPit);
+  assert.equal(G.claimBuy(s, b.id, far.id).ok, false, 'already owned');
+  const c1 = G.claims.pitCost(far);
+  assert.ok(G.claimPit(s, b.id, far.id).ok);
+  assert.equal(G.claims.pitCost(far), Math.round(c1 * G.CLAIMS.pitGrowth));
+  // Send the whole crew out there.
+  for (const w of b.crew) assert.ok(G.quarrySite(s, b.id, w.id, far.id).ok);
+  assert.equal(G.quarry.crewAt(b, null), 0);
+  const before = (b.stock.stone || 0) + (b.stock.goodstone || 0) + (b.stock.finestone || 0);
+  const left = G.claims.stoneLeft(far);
+  run(s, 1);
+  const road = G.quarry.onTheRoad(b);
+  assert.ok(road.stone + road.goodstone + road.finestone > 0, 'stone is on the road');
+  assert.ok(G.claims.stoneLeft(far) < left, 'the claim is being dug');
+  const homeLeft = b.quarry.left[0];
+  run(s, 2);
+  assert.equal(b.quarry.left[0], homeLeft, 'the town pit is untouched');
+  const after = (b.stock.stone || 0) + (b.stock.goodstone || 0) + (b.stock.finestone || 0);
+  assert.ok(after > before, 'the first cart came in');
+});
+
+test('claims: hiring fills claim pits, digging deeper works per site, the map keeps claim plots free', () => {
+  const s = G.newGame({ trade: 'miner', seed: 62 });
+  const b = mine(s);
+  s.player.coin = 5000;
+  s.town.population = 60;
+  const c = s.claims[0];
+  G.claimBuy(s, b.id, c.id);
+  while (G.hire(s, b.id).ok);
+  assert.equal(G.quarry.crewAt(b, c.id), G.CLAIMS.minersPerPit);
+  assert.ok(G.quarryDig(s, b.id, c.id).ok);
+  assert.ok(c.dig && !b.quarry.dig);
+  const w = b.crew.find((x) => x.site === c.id);
+  assert.ok(G.quarryJob(s, b.id, w.id, 'dig').ok);
+  const homeW = b.crew.find((x) => x.site == null);
+  assert.equal(G.quarryJob(s, b.id, homeW.id, 'dig').ok, false, 'no dig in the town pit');
+  assert.equal(G.canPlaceBuilding(s, 'cottage', c.x, c.y).ok, false);
+});
+
+test('claims: a quarry run by someone else buys claims, and old saves get claims', () => {
+  const s = G.newGame({ trade: 'woodworker', seed: 63 });
+  const q = s.businesses.find((b) => b.quarry);
+  q.coin = 5000;
+  run(s, 7 * 20);
+  const theirs = s.claims.filter((c) => c.owner === q.id);
+  assert.ok(theirs.length > 0, 'the NPC quarry bought a claim');
+  const fresh = G.newGame({ trade: 'woodworker', seed: 63 }).claims;
+  assert.ok(theirs.some((c) => G.claims.stoneLeft(c) < G.claims.stoneLeft(fresh.find((f) => f.id === c.id))), 'and digs it');
+  const old = JSON.parse(G.saveToJson(G.newGame({ trade: 'miner', seed: 64 })));
+  old.version = 5;
+  delete old.claims;
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  assert.equal(loaded.claims.length, G.CLAIMS.sites.length);
+});

@@ -226,3 +226,8 @@ select.qual { margin-left: 4px; padding: 2px 4px; }
 .tips li { margin: 2px 0; }
 .tips li.bad { color: #ff8a80; }
 .tips li.good { color: var(--good); }
+.claim { border-top: 1px solid var(--line, rgba(255,255,255,0.12)); padding: 8px 0 4px; }
+.claim.mine { border-left: 3px solid #f2c230; padding-left: 8px; }
+.crew:has(.where) { flex-wrap: wrap; }
+.crew .where { flex-basis: 100%; font-size: 0.9em; }
+.crew select { max-width: 100%; margin-left: 4px; font: inherit; font-size: 0.85em; background: inherit; color: inherit; border: 1px solid rgba(127,127,127,0.5); border-radius: 4px; padding: 2px 4px; }

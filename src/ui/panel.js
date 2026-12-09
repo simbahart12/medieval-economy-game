@@ -42,12 +42,15 @@ export function panelHtml(app) {
   if (s.player.gameOver) parts.push(`<section class="card bad"><h2>Game over</h2><p>You went bankrupt. Start a new game from the Game section below.</p></section>`);
   if (app.placing) parts.push(placingCard(app));
   if (app.selectedBuildingId) parts.push(selectedCard(app));
+  if (app.selectedClaimId) parts.push(claimCard(app, app.selectedClaimId, true));
   const tab = (html, t) => html.replace('<section ', `<section data-tab="${t}" `);
   const jobs = contractsCard(app);
   // Waiting offers go to the top, so they are hard to miss.
   if (offersWaiting(s)) parts.push(tab(jobs, 'you'));
   parts.push(tab(businessCard(app), 'you'));
   if (!offersWaiting(s)) parts.push(tab(jobs, 'you'));
+  const quarryOwner = G.playerBusinesses(s).some((b) => b.quarry);
+  parts.push(tab(claimsCard(app), quarryOwner ? 'you' : 'town'));
   parts.push(tab(ledgerCard(app), 'you'));
   parts.push(tab(marketCard(app), 'market'));
   parts.push(tab(boardCard(app), 'market'));
@@ -132,44 +135,29 @@ function quarryWork(app, biz) {
   const Qc = G.QUARRY;
   const face = G.quarry.faceInfo(biz);
   const pct = (x) => `${Math.round(x * 100)}%`;
-  const fc = G.quarry.forecast(s, biz);
-  const fcText = ['stone', 'goodstone', 'finestone'].filter((g) => Math.round(fc[g]) > 0).map((g) => `${Math.round(fc[g])} ${goodName(g)}`).join(', ') || 'nothing';
-  // The pit: layers you can work, and the next one to dig to.
-  const layers = Qc.layers.map((l, i) => {
-    if (i > q.layer) return '';
-    const left = Math.max(0, Math.round(q.left[i]));
-    const on = i === q.face;
-    return `<button class="layer ${on ? 'on' : ''}" data-act="qFace" data-i="${i}"><b>${i + 1}. ${esc(l.name)}</b>
-      <span class="muted">${left ? `${left} stone left` : 'worked out'} · ${pct(l.mix[0])} rough, ${pct(l.mix[1])} good, ${pct(l.mix[2])} fine${l.yield < 1 ? ` · hauling ${pct(l.yield)}` : ''}</span></button>`;
-  }).join('');
-  let dig = '';
-  const next = Qc.layers[q.layer + 1];
-  if (q.dig) {
-    const need = Qc.layers[q.dig.target].digWork;
-    const diggers = biz.crew.filter((w) => w.job === 'dig').length;
-    dig = `<p>Sinking a shaft to the <b>${esc(Qc.layers[q.dig.target].name.toLowerCase())}</b>: ${Math.round(q.dig.done)} of ${need} work.</p>
-      <div class="bar"><div style="width:${Math.min(100, Math.round((q.dig.done / need) * 100))}%"></div></div>
-      <p class="${diggers ? 'muted' : 'warn'}">${diggers ? `${diggers} digging. Diggers don't quarry stone.` : 'Nobody is digging. Set someone to Dig below.'}</p>`;
-  } else if (next) {
-    dig = `<div class="row"><span class="muted">Next: ${esc(next.name)} (${pct(next.mix[1])} good, ${pct(next.mix[2])} fine). ${next.digWork} days of digging.</span>
-      <button class="sm" data-act="qDig">Dig deeper · ${next.digCost}</button></div>`;
-  } else dig = '<p class="muted">You have reached the bottom of the pit.</p>';
+  const fc = G.quarry.forecast(s, biz, 'all');
+  const fcText = stoneText(fc) || 'nothing';
+  const road = stoneText(G.quarry.onTheRoad(biz));
+  const claimed = G.quarry.ownedClaims(s, biz);
+  const { layers, dig } = siteLayers(biz, q, null);
 
   // The crew.
   const rest = G.quarry.isRestDay(s, biz);
   const crew = biz.crew.map((w) => {
     const lv = G.quarry.levelInfo(w);
     const m = Math.round(w.morale);
+    const site = G.quarry.siteOf(s, biz, w.site ?? null);
+    const where = claimed.length ? `<select data-act="qSite" data-w="${w.id}">${G.quarry.sitesOf(s, biz).map((x) => `<option value="${x.id ?? ''}" ${(w.site ?? null) === x.id ? 'selected' : ''}>${esc(x.name)} (${G.quarry.crewAt(biz, x.id)}/${G.quarry.siteCap(s, biz, x.id)})</option>`).join('')}</select>` : '';
     const mood = m >= 60 ? 'good' : m >= 40 ? '' : 'bad';
     return `<div class="crew"><div><b>${esc(w.name)}</b> <span class="tag">${esc(lv.name)}</span>${w.hurt ? ` <span class="tag bad">Hurt, ${w.hurt} day${w.hurt === 1 ? '' : 's'}</span>` : ''}
       <div class="muted">${lv.toNext != null ? `${Math.ceil(lv.toNext)} days to next rank` : 'Top rank'} · <span class="${mood}">${esc(G.quarry.moraleWord(m))} (${m})</span></div></div>
-      <div class="btns"><button class="sm ${w.job === 'quarry' ? 'on' : ''}" data-act="qJob" data-w="${w.id}" data-j="quarry">Quarry</button><button class="sm ${w.job === 'dig' ? 'on' : ''}" data-act="qJob" data-w="${w.id}" data-j="dig" ${q.dig ? '' : 'disabled'}>Dig</button>
-      <button class="sm" data-act="qTrain" data-w="${w.id}" ${lv.toNext == null ? 'disabled' : ''}>Train ${Qc.trainCost}</button><button class="sm" data-act="fire" data-w="${w.id}">Let go</button></div></div>`;
+      <div class="btns"><button class="sm ${w.job === 'quarry' ? 'on' : ''}" data-act="qJob" data-w="${w.id}" data-j="quarry">Quarry</button><button class="sm ${w.job === 'dig' ? 'on' : ''}" data-act="qJob" data-w="${w.id}" data-j="dig" ${site && site.dig ? '' : 'disabled'}>Dig</button>
+      <button class="sm" data-act="qTrain" data-w="${w.id}" ${lv.toNext == null ? 'disabled' : ''}>Train ${Qc.trainCost}</button><button class="sm" data-act="fire" data-w="${w.id}">Let go</button></div>${where ? `<div class="where">Works at ${where}</div>` : ''}</div>`;
   }).join('') || '<p class="muted">No crew. Hire someone.</p>';
   const pay = Object.entries(Qc.pay).map(([k, p]) => `<button class="sm ${biz.pay === k ? 'on' : ''}" data-act="qPay" data-p="${k}">${p.name} ${p.wage}</button>`).join('');
   const aleWait = Qc.aleEveryDays - (s.day - biz.lastAle);
   const cust = biz.lastReport.customers;
-  const pitInfo = `<p class="muted">Pit ${biz.pit.w}×${biz.pit.h}: room for ${G.workerSlots(biz)} miners. ${G.winchCount(biz)} winch${G.winchCount(biz) === 1 ? '' : 'es'} (+${Math.round(G.winchCount(biz) * Qc.winchBonus * 100)}%). Shop ${biz.interior.w}×${biz.interior.h}: about ${fmt(G.customersExpected(biz))} customers a day${cust ? `; yesterday ${cust.came} came and ${cust.served} bought` : ''}.</p>`;
+  const pitInfo = `<p class="muted">Pit ${biz.pit.w}×${biz.pit.h}: room for ${G.pitSlots(biz.pit)} miners${claimed.length ? ` (${G.workerSlots(biz)} with your claims)` : ''}. ${G.winchCount(biz)} winch${G.winchCount(biz) === 1 ? '' : 'es'} (+${Math.round(G.winchCount(biz) * Qc.winchBonus * 100)}%). Shop ${biz.interior.w}×${biz.interior.h}: about ${fmt(G.customersExpected(biz))} customers a day${cust ? `; yesterday ${cust.came} came and ${cust.served} bought` : ''}.</p>`;
   // Condition: season, tools, shoring and water.
   const sea = G.quarry.seasonOf(s);
   const S = G.quarry.season(s);
@@ -189,13 +177,95 @@ function quarryWork(app, biz) {
       <span class="muted">${G.quarry.pitCount(biz, 'pump', Qc.water.maxPumps)} pump${G.quarry.pitCount(biz, 'pump', Qc.water.maxPumps) === 1 ? '' : 's'}</span></div>${bar(q.water, 'water')}` : '<p class="muted">Water only gathers once you dig below the surface shelf.</p>'}
     <label class="chk"><input type="checkbox" data-act="qCare" ${biz.autoCare ? 'checked' : ''}> Mend tools and shore up automatically when they slip</label>
     <p class="muted">Deeper layers need more shoring. Logs come from the lumber camp, plank handles from the woodshop. Pumps, sorting tables and stone sheds go in the pit (Enter building).</p>`;
-  return `<h3>The pit</h3>${pitInfo}${layers}${dig}${cond}
-    <p>Today's dig: ${fcText}${rest ? ' (rest day: nothing)' : ''}.</p>
+  return `<h3>${claimed.length ? 'The town pit' : 'The pit'}</h3>${pitInfo}${layers}${dig}${cond}
+    <p>Today's dig${claimed.length ? ', all sites' : ''}: ${fcText}${rest ? ' (rest day: nothing)' : ''}.</p>
+    ${road ? `<p class="muted">On carts from your claims: ${road}.</p>` : ''}
     <h3>Crew</h3>${crew}
     <div class="row wrap"><span>Pay a day</span><span class="btns">${pay}</span></div>
     <label class="chk"><input type="checkbox" data-act="qRest" ${biz.restDay ? 'checked' : ''}> Give a rest day each week (no digging that day, happier crew)</label>
     <div class="row"><span class="muted">Skill raises output and finds better stone. Low morale slows work, and unhappy miners quit or get poached.</span>
       <button class="sm" data-act="qAle" ${aleWait > 0 ? 'disabled' : ''}>${aleWait > 0 ? `Ale in ${aleWait}d` : `Ale · ${biz.workers * Qc.aleCost}`}</button></div>`;
+}
+
+function stoneText(o) {
+  return ['stone', 'goodstone', 'finestone'].filter((g) => Math.round(o[g]) > 0).map((g) => `${Math.round(o[g])} ${goodName(g)}`).join(', ');
+}
+
+// Layer buttons and the dig-deeper control for one dig site (siteId null = town pit).
+function siteLayers(biz, q, siteId) {
+  const Qc = G.QUARRY;
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const sAttr = siteId ? ` data-s="${esc(siteId)}"` : '';
+  const layers = Qc.layers.map((l, i) => {
+    if (i > q.layer) return '';
+    const left = Math.max(0, Math.round(q.left[i]));
+    const mix = G.quarry.layerMix(q, i);
+    return `<button class="layer ${i === q.face ? 'on' : ''}" data-act="qFace" data-i="${i}"${sAttr}><b>${i + 1}. ${esc(l.name)}</b>
+      <span class="muted">${left ? `${left} stone left` : 'worked out'} · ${pct(mix[0])} rough, ${pct(mix[1])} good, ${pct(mix[2])} fine${l.yield < 1 ? ` · hauling ${pct(l.yield)}` : ''}</span></button>`;
+  }).join('');
+  let dig = '';
+  const next = Qc.layers[q.layer + 1];
+  if (q.dig) {
+    const need = Qc.layers[q.dig.target].digWork;
+    const diggers = biz.crew.filter((w) => w.job === 'dig' && (w.site ?? null) === siteId).length;
+    dig = `<p>Sinking a shaft to the <b>${esc(Qc.layers[q.dig.target].name.toLowerCase())}</b>: ${Math.round(q.dig.done)} of ${need} work.</p>
+      <div class="bar"><div style="width:${Math.min(100, Math.round((q.dig.done / need) * 100))}%"></div></div>
+      <p class="${diggers ? 'muted' : 'warn'}">${diggers ? `${diggers} digging. Diggers don't quarry stone.` : 'Nobody is digging. Set someone to Dig in the crew list.'}</p>`;
+  } else if (next) {
+    const mix = G.quarry.layerMix(q, q.layer + 1);
+    dig = `<div class="row"><span class="muted">Next: ${esc(next.name)} (${pct(mix[1])} good, ${pct(mix[2])} fine). ${next.digWork} days of digging.</span>
+      <button class="sm" data-act="qDig"${sAttr}>Dig deeper · ${next.digCost}</button></div>`;
+  } else dig = '<p class="muted">You have reached the bottom.</p>';
+  return { layers, dig };
+}
+
+function claimOwnerText(s, c) {
+  if (c.owner == null) return 'For sale';
+  if (G.playerBusinesses(s).some((b) => b.id === c.owner)) return 'Yours';
+  return `Owned by ${esc(c.ownerName)}`;
+}
+
+// One claim: what it holds, who owns it, and what you can do with it.
+function claimBody(app, c, full) {
+  const s = app.state;
+  const biz = G.playerBusinesses(s).find((b) => b.quarry);
+  const C = G.CLAIMS;
+  const mine = biz && c.owner === biz.id;
+  const best = Math.round((c.bonus || 0) * 100);
+  let html = `<p class="muted">${c.travel} day${c.travel === 1 ? '' : 's'} by cart · ${G.claims.stoneLeft(c)} stone in the ground${best ? ` · richer rock: ${best}% of rough stone comes up better` : ''}.</p>`;
+  if (mine) {
+    const { layers, dig } = siteLayers(biz, c, c.id);
+    const n = G.quarry.crewAt(biz, c.id);
+    const cap = G.quarry.siteCap(s, biz, c.id);
+    const fc = stoneText(G.quarry.forecast(s, biz, c.id));
+    html += `<div class="row"><span>${c.pits} pit${c.pits === 1 ? '' : 's'} · miners <b>${n}</b> of ${cap}</span>
+      ${c.pits < C.maxPits ? `<button class="sm" data-act="cPit" data-c="${esc(c.id)}">Open a pit · ${G.claims.pitCost(c)}</button>` : '<span class="muted">No room for more pits</span>'}</div>
+      ${n ? `<p class="muted">Today: ${fc || 'nothing'}, arriving in ${c.travel} day${c.travel === 1 ? '' : 's'} (carting ${C.haulPerDay * c.travel} coin a load).</p>` : '<p class="warn">Nobody works here. Send miners from the crew list (Business tab).</p>'}
+      ${full ? `${layers}${dig}` : ''}`;
+  } else if (c.owner == null) {
+    html += biz ? `<div class="row"><span class="muted">Comes with 1 pit for ${C.minersPerPit} miners. More pits cost more each time.</span><button class="sm" data-act="cBuy" data-c="${esc(c.id)}">Buy · ${c.price}</button></div>`
+      : '<p class="muted">Only a quarry can buy and work a claim.</p>';
+  } else html += `<p class="muted">${c.pits} pit${c.pits === 1 ? '' : 's'} working.</p>`;
+  return html;
+}
+
+function claimCard(app, id) {
+  const c = G.claims.get(app.state, id);
+  if (!c) return '';
+  return `<section class="card hl"><h2>${esc(c.name)} <span class="tag">${claimOwnerText(app.state, c)}</span></h2>${claimBody(app, c, true)}
+    <button data-act="deselect">Close</button></section>`;
+}
+
+function claimsCard(app) {
+  const s = app.state;
+  if (!s.claims || !s.claims.length) return '';
+  const biz = G.playerBusinesses(s).find((b) => b.quarry);
+  const rows = s.claims.map((c) => {
+    const mine = biz && c.owner === biz.id;
+    return `<div class="claim ${mine ? 'mine' : ''}"><div class="row"><b>${esc(c.name)}</b><span class="tag ${c.owner == null ? '' : mine ? 'good' : 'bad'}">${claimOwnerText(s, c)}</span></div>${claimBody(app, c, mine)}</div>`;
+  }).join('');
+  return `<section class="card" id="claims"><h2>Claims outside town</h2>
+    <p class="muted">Rock outcrops on the edge of the map. Buy one to dig more stone than the town pit holds. Farther claims have richer rock but the carts take longer. Other quarries buy them too.</p>${rows}</section>`;
 }
 
 function offersWaiting(s) {

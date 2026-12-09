@@ -181,7 +181,7 @@ export function serveCustomers(state, biz) {
 
 export function canHire(state, biz) {
   if (biz.workers >= workerSlots(biz)) {
-    return { ok: false, reason: biz.pit ? 'The pit is full. Make it bigger to fit more miners.' : 'No free work stations. Place another station inside.' };
+    return { ok: false, reason: biz.pit ? 'The pit is full. Make it bigger, or buy a claim outside town and open pits there.' : 'No free work stations. Place another station inside.' };
   }
   if (laborPool(state) <= 0) return { ok: false, reason: 'Nobody in town is looking for work. The town needs more homes.' };
   return { ok: true };

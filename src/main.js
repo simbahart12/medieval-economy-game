@@ -123,6 +123,15 @@ function clickTown(t) {
     } else toast('Pick one of the highlighted plots.', 'bad');
     return;
   }
+  const claim = G.claims.at(app.state, t.x, t.y);
+  if (claim) {
+    app.selectedClaimId = claim.id;
+    app.selectedBuildingId = null;
+    render();
+    $('#side').scrollTop = 0;
+    return;
+  }
+  app.selectedClaimId = null;
   const b = app.state.buildings.find((x) => t.x >= x.x && t.x < x.x + x.w && t.y >= x.y && t.y < x.y + x.h);
   if (b && b.businessId && b.status === 'built') {
     enterBuilding(b.businessId);
@@ -243,6 +252,10 @@ function rotate() {
 
 // ---------- Panel actions ----------
 
+function quarryBiz() {
+  return G.playerBusinesses(app.state).find((b) => b.quarry) || { id: -1 };
+}
+
 function focusBiz() {
   const mine = G.playerBusinesses(app.state);
   return mine.find((b) => b.id === app.focusId) || mine[0];
@@ -260,8 +273,10 @@ const actions = {
   },
   hire: () => result(act('hire', focusBiz().id)),
   fire: (d) => result(act('fire', focusBiz().id, d.w ? Number(d.w) : null)),
-  qFace: (d) => result(act('quarryFace', focusBiz().id, Number(d.i))),
-  qDig: () => result(act('quarryDig', focusBiz().id), 'Digging started. Set one or more miners to Dig.'),
+  qFace: (d) => result(act('quarryFace', focusBiz().id, Number(d.i), d.s || null)),
+  qDig: (d) => result(act('quarryDig', focusBiz().id, d.s || null), 'Digging started. Set one or more miners to Dig.'),
+  cBuy: (d) => result(act('claimBuy', quarryBiz().id, d.c), 'Claim bought. Send miners there from the crew list.'),
+  cPit: (d) => result(act('claimPit', quarryBiz().id, d.c), 'A new pit is open. It has room for more miners.'),
   qJob: (d) => result(act('quarryJob', focusBiz().id, Number(d.w), d.j)),
   qPay: (d) => result(act('quarryPay', focusBiz().id, d.p)),
   qMend: () => result(act('quarryMend', focusBiz().id), 'Tools mended.'),
@@ -278,7 +293,7 @@ const actions = {
   tab: (d) => { app.tab = d.t; render(); $('#side').scrollTop = 0; },
   enter: (d) => enterBuilding(Number(d.id)),
   exit: () => exitBuilding(),
-  deselect: () => { app.selectedBuildingId = null; render(); },
+  deselect: () => { app.selectedBuildingId = null; app.selectedClaimId = null; render(); },
   cancelPlacing: () => { app.placing = null; render(); },
   takeOrder(d) {
     const order = app.state.orders.find((o) => o.id === Number(d.id));
@@ -357,6 +372,7 @@ document.addEventListener('change', (e) => {
     render();
   }
   if (el.dataset && el.dataset.act === 'qCare') result(act('quarryAutoCare', focusBiz().id, el.checked));
+  if (el.dataset && el.dataset.act === 'qSite') result(act('quarrySite', quarryBiz().id, Number(el.dataset.w), el.value || null));
   if (el.dataset && el.dataset.act === 'qRest') result(act('quarryRestDay', focusBiz().id, el.checked));
 });
 document.addEventListener('keydown', (e) => {
@@ -433,6 +449,7 @@ function start(state, journal = null) {
   app.placing = null;
   app.tool = null;
   app.selectedBuildingId = null;
+  app.selectedClaimId = null;
   $('#start').hidden = true;
   const c = townCenterWorld();
   view.setZoom(2);

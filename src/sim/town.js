@@ -45,6 +45,7 @@ export function canPlaceBuilding(state, type, x, y) {
       if (isRoad(i, j)) return { ok: false, reason: 'That is a road' };
       if (!isBuildable(state, i, j)) return { ok: false, reason: 'Outside the town edge' };
       if (buildingAt(state, i, j)) return { ok: false, reason: 'Plot taken' };
+      if ((state.claims || []).some((c) => c.x === i && c.y === j)) return { ok: false, reason: 'A mining claim' };
     }
   }
   if (!touchesRoad(x, y, w, h)) return { ok: false, reason: 'Needs road access' };

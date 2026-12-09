@@ -1,9 +1,9 @@
 // The quarry: pit layers, stone grades, the mining crew, and stone contracts.
 // Pure rules on the state object, like the rest of src/sim.
-import { QUARRY, GOODS, CONFIG, NPC_NAMES, goodName } from './data.js';
+import { QUARRY, GOODS, CONFIG, CLAIMS, NPC_NAMES, goodName } from './data.js';
 import { rngNext, rngInt, round1, clamp } from './rng.js';
 import { addCoin, getCoin, freeSpace } from './accounts.js';
-import { winchCount, pitCount } from './interior.js';
+import { winchCount, pitCount, pitSlots } from './interior.js';
 
 const GRADES = ['stone', 'goodstone', 'finestone'];
 
@@ -38,7 +38,87 @@ export function newMiner(state, xp = null) {
 // Keep the crew list in step with the worker count (hiring, firing, NPC staffing).
 export function addWorker(state, biz) {
   biz.workers++;
-  if (biz.crew) biz.crew.push(newMiner(state));
+  if (!biz.crew) return;
+  const w = newMiner(state);
+  // New hands go where there is room: the town pit first, then the claims.
+  const site = biz.pit ? sitesOf(state, biz).find((x) => crewAt(biz, x.id) < siteCap(state, biz, x.id)) : null;
+  if (site && site.id != null) w.site = site.id;
+  biz.crew.push(w);
+}
+
+// ---------- Dig sites: the town pit and any claims outside town ----------
+
+// The town pit is biz.quarry (site id null). A claim the business owns is a site too.
+// Both have layer, face, left and dig; claims also have travel days and a richness bonus.
+export function ownedClaims(state, biz) {
+  return (state.claims || []).filter((c) => c.owner === biz.id);
+}
+
+export function sitesOf(state, biz) {
+  return [{ id: null, site: biz.quarry, name: 'Town pit' }, ...ownedClaims(state, biz).map((c) => ({ id: c.id, site: c, name: c.name }))];
+}
+
+export function siteOf(state, biz, siteId) {
+  if (siteId == null) return biz.quarry;
+  return ownedClaims(state, biz).find((c) => c.id === siteId) || null;
+}
+
+export function siteCap(state, biz, siteId) {
+  if (siteId == null) return biz.pit ? pitSlots(biz.pit) : biz.workers;
+  const c = siteOf(state, biz, siteId);
+  return c ? c.pits * CLAIMS.minersPerPit : 0;
+}
+
+export function crewAt(biz, siteId) {
+  return (biz.crew || []).filter((w) => (w.site ?? null) === siteId).length;
+}
+
+// Move a miner to another site. They start quarrying there.
+export function setSite(state, biz, workerId, siteId) {
+  const w = biz.crew.find((c) => c.id === workerId);
+  if (!w) return { ok: false, reason: 'No such worker' };
+  siteId = siteId ?? null;
+  if ((w.site ?? null) === siteId) return { ok: true };
+  if (siteId != null && !siteOf(state, biz, siteId)) return { ok: false, reason: 'You do not own that claim' };
+  if (crewAt(biz, siteId) >= siteCap(state, biz, siteId)) return { ok: false, reason: siteId == null ? 'The town pit is full' : 'That claim is full. Open another pit there.' };
+  if (siteId == null) delete w.site;
+  else w.site = siteId;
+  w.job = 'quarry';
+  return { ok: true };
+}
+
+// Stone from claims comes in by cart. Arrivals go into storage; what does not fit waits on the cart.
+export function unloadCarts(state, biz, note) {
+  if (!biz.carts || !biz.carts.length) return;
+  let waiting = false;
+  for (const cart of biz.carts) {
+    if (cart.arrive > state.day) continue;
+    for (const g of ['finestone', 'goodstone', 'stone']) {
+      const n = Math.min(cart.goods[g] || 0, freeSpace(biz));
+      if (n > 0) {
+        biz.stock[g] = (biz.stock[g] || 0) + n;
+        cart.goods[g] -= n;
+        note(biz.report, true, g, n);
+      }
+      if (cart.goods[g] > 0) waiting = true;
+    }
+  }
+  biz.carts = biz.carts.filter((c) => GRADES.some((g) => c.goods[g] > 0));
+  if (waiting) biz.report.note = 'Storage full: carts from the claims are waiting to unload';
+}
+
+export function onTheRoad(biz) {
+  const out = { stone: 0, goodstone: 0, finestone: 0 };
+  for (const c of biz.carts || []) for (const g of GRADES) out[g] += c.goods[g] || 0;
+  return out;
+}
+
+function shipFrom(state, biz, claim, made) {
+  const total = GRADES.reduce((a, g) => a + made[g], 0);
+  if (total <= 0) return;
+  biz.carts = biz.carts || [];
+  biz.carts.push({ arrive: state.day + claim.travel, from: claim.id, goods: { ...made } });
+  addCoin(state, biz, -CLAIMS.haulPerDay * claim.travel, `Carting from ${claim.name}`);
 }
 
 export function removeWorker(biz, workerId = null) {
@@ -145,34 +225,66 @@ export function winchMult(biz) {
   return 1 + winchCount(biz) * QUARRY.winchBonus;
 }
 
-export function faceInfo(biz) {
-  const q = biz.quarry;
-  const layer = QUARRY.layers[q.face];
-  const exhausted = q.left[q.face] <= 0;
-  return { layer, exhausted, left: Math.max(0, Math.round(q.left[q.face])), mix: exhausted ? [1, 0, 0] : layer.mix };
+// Richer claims turn a share of rough stone into better grades.
+export function layerMix(site, i) {
+  const [r, g, f] = QUARRY.layers[i].mix;
+  const shift = r * (site.bonus || 0);
+  return [r - shift, g + shift * 0.6, f + shift * 0.4];
+}
+
+export function faceInfo(biz, site = biz.quarry) {
+  const layer = QUARRY.layers[site.face];
+  const exhausted = site.left[site.face] <= 0;
+  return { layer, exhausted, left: Math.max(0, Math.round(site.left[site.face])), mix: exhausted ? [1, 0, 0] : layerMix(site, site.face) };
 }
 
 // Grade mix for one worker: skill turns some rough stone into better finds.
-function workerMix(biz, worker) {
-  const [r, g, f] = faceInfo(biz).mix;
-  if (faceInfo(biz).exhausted) return [1, 0, 0];
+function workerMix(biz, worker, site = biz.quarry) {
+  const info = faceInfo(biz, site);
+  if (info.exhausted) return [1, 0, 0];
+  const [r, g, f] = info.mix;
   const shift = r * Math.min(0.6, levelInfo(worker).eye + pitCount(biz, 'sorter', QUARRY.maxSorters) * QUARRY.sorterEye);
   return [r - shift, g + shift * 0.7, f + shift * 0.3];
 }
 
-// Expected stone today, per grade (before storage limits).
-export function quarryForecast(state, biz) {
+// Expected stone today from one site, per grade (before storage limits).
+// siteId null = the town pit; 'all' = every site added up.
+export function quarryForecast(state, biz, siteId = null) {
   const out = { stone: 0, goodstone: 0, finestone: 0 };
-  const info = faceInfo(biz);
+  if (siteId === 'all') {
+    for (const x of sitesOf(state, biz)) {
+      const f = quarryForecast(state, biz, x.id);
+      for (const g of GRADES) out[g] += f[g];
+    }
+    return out;
+  }
   const q = biz.quarry;
-  const base = QUARRY.digRate * info.layer.yield * (info.exhausted ? QUARRY.scrapYield : 1) * winchMult(biz)
-    * toolMult(q) * waterMult(q) * season(state).output;
+  const site = siteOf(state, biz, siteId);
+  if (!site) return out;
+  const info = faceInfo(biz, site);
+  const home = siteId == null;
+  const base = QUARRY.digRate * info.layer.yield * (info.exhausted ? QUARRY.scrapYield : 1) * (home ? winchMult(biz) * waterMult(q) : 1)
+    * toolMult(q) * season(state).output;
   for (const w of biz.crew) {
-    if (w.job !== 'quarry' || !working(w)) continue;
+    if (w.job !== 'quarry' || !working(w) || (w.site ?? null) !== siteId) continue;
     const n = base * workerOutput(w);
-    const mix = workerMix(biz, w);
+    const mix = workerMix(biz, w, site);
     GRADES.forEach((g, i) => { out[g] += n * mix[i]; });
   }
+  return out;
+}
+
+// NPC owners work their claims with hired hands we do not track one by one.
+function npcClaimOutput(state, claim) {
+  const out = { stone: 0, goodstone: 0, finestone: 0 };
+  if (claim.left[claim.face] <= 0 && claim.layer < QUARRY.layers.length - 1) {
+    claim.layer++;
+    claim.face = claim.layer;
+  }
+  const info = faceInfo(null, claim);
+  const n = claim.pits * CLAIMS.minersPerPit * QUARRY.digRate * CLAIMS.npcRate * info.layer.yield
+    * (info.exhausted ? QUARRY.scrapYield : 1) * season(state).output;
+  info.mix.forEach((m, i) => { out[GRADES[i]] = n * m; });
   return out;
 }
 
@@ -183,48 +295,54 @@ export function isRestDay(state, biz) {
 export function runQuarry(state, biz, note) {
   const q = biz.quarry;
   const rep = biz.report;
+  unloadCarts(state, biz, note);
   if (isRestDay(state, biz)) {
     rep.note = 'Rest day: the crew is off';
   } else {
-    // Quarrying
-    const fc = quarryForecast(state, biz);
-    // Resources are whole numbers: round to nearest, .5 rounds up.
-    const made = {};
-    for (const g of GRADES) made[g] = Math.round(fc[g]);
-    // Storage: keep the most valuable stone first.
-    let space = freeSpace(biz);
-    let lost = 0;
-    for (const g of ['finestone', 'goodstone', 'stone']) {
-      const keep = Math.min(made[g], space);
-      lost += made[g] - keep;
-      space -= keep;
-      if (keep > 0) {
-        biz.stock[g] = (biz.stock[g] || 0) + keep;
-        note(rep, true, g, keep);
+    for (const { id, site, name } of sitesOf(state, biz)) {
+      const home = id == null;
+      // Quarrying
+      const fc = biz.owner !== 'player' && !home ? npcClaimOutput(state, site) : quarryForecast(state, biz, id);
+      // Resources are whole numbers: round to nearest, .5 rounds up.
+      const made = {};
+      for (const g of GRADES) made[g] = Math.round(fc[g]);
+      let lost = 0;
+      if (home) {
+        // Storage: keep the most valuable stone first.
+        let space = freeSpace(biz);
+        for (const g of ['finestone', 'goodstone', 'stone']) {
+          const keep = Math.min(made[g], space);
+          lost += made[g] - keep;
+          space -= keep;
+          if (keep > 0) {
+            biz.stock[g] = (biz.stock[g] || 0) + keep;
+            note(rep, true, g, keep);
+          }
+        }
+        if (lost > 0) rep.note = 'Storage full: some stone was left in the pit';
+      } else shipFrom(state, biz, site, made);
+      const total = GRADES.reduce((a, g) => a + made[g], 0) - lost;
+      const wasEmpty = site.left[site.face] <= 0;
+      site.left[site.face] = Math.max(0, site.left[site.face] - total);
+      if (!wasEmpty && site.left[site.face] <= 0 && biz.owner === 'player') {
+        addLog(state, `${home ? 'The' : `At ${name}, the`} ${QUARRY.layers[site.face].name.toLowerCase()} is worked out. Only scraps of rough stone are left there. Dig deeper or switch faces.`, 'bad');
       }
-    }
-    const total = GRADES.reduce((a, g) => a + made[g], 0) - lost;
-    const wasEmpty = q.left[q.face] <= 0;
-    q.left[q.face] = Math.max(0, q.left[q.face] - total);
-    if (lost > 0) rep.note = 'Storage full: some stone was left in the pit';
-    if (!wasEmpty && q.left[q.face] <= 0 && biz.owner === 'player') {
-      addLog(state, `The ${QUARRY.layers[q.face].name.toLowerCase()} is worked out. Only scraps of rough stone are left there. Dig deeper or switch faces.`, 'bad');
-    }
 
-    // Sinking the shaft
-    if (q.dig) {
-      let work = 0;
-      // The shaft goes down from the deepest layer, so water there slows it too.
-      const mult = winchMult(biz) * toolMult(q) * waterMult(q, q.layer) * season(state).dig;
-      for (const w of biz.crew) if (w.job === 'dig' && working(w)) work += workerOutput(w) * mult;
-      q.dig.done = round1(q.dig.done + work);
-      const need = QUARRY.layers[q.dig.target].digWork;
-      if (q.dig.done >= need) {
-        q.layer = q.dig.target;
-        q.face = q.layer;
-        q.dig = null;
-        for (const w of biz.crew) w.job = 'quarry';
-        if (biz.owner === 'player') addLog(state, `Your crew broke through to the ${QUARRY.layers[q.layer].name.toLowerCase()}. Better stone, but slower hauling.`, 'good');
+      // Sinking the shaft
+      if (site.dig) {
+        let work = 0;
+        // The shaft goes down from the deepest layer, so water there slows it too.
+        const mult = (home ? winchMult(biz) * waterMult(q, q.layer) : 1) * toolMult(q) * season(state).dig;
+        for (const w of biz.crew) if (w.job === 'dig' && working(w) && (w.site ?? null) === id) work += workerOutput(w) * mult;
+        site.dig.done = round1(site.dig.done + work);
+        const need = QUARRY.layers[site.dig.target].digWork;
+        if (site.dig.done >= need) {
+          site.layer = site.dig.target;
+          site.face = site.layer;
+          site.dig = null;
+          for (const w of biz.crew) if ((w.site ?? null) === id) w.job = 'quarry';
+          if (biz.owner === 'player') addLog(state, `Your crew${home ? '' : ` at ${name}`} broke through to the ${QUARRY.layers[site.layer].name.toLowerCase()}. Better stone, but slower hauling.`, 'good');
+        }
       }
     }
     // Experience
@@ -277,7 +395,7 @@ function pitWear(state, biz) {
   }
   // Cave-in.
   if (!rest && biz.crew.length && rngNext(state) < caveChance(q)) {
-    const fit = biz.crew.filter(working);
+    const fit = biz.crew.filter((w) => working(w) && w.site == null); // claims are open rock, not a deep pit
     const w = fit.length ? fit[rngInt(state, fit.length)] : null;
     const [lo, hi] = S.hurtDays;
     if (w) w.hurt = lo + rngInt(state, hi - lo + 1);
@@ -358,8 +476,9 @@ export function npcQuarry(biz) {
 
 // ---------- Player actions on the quarry ----------
 
-export function startDig(state, biz) {
-  const q = biz.quarry;
+export function startDig(state, biz, siteId = null) {
+  const q = siteOf(state, biz, siteId);
+  if (!q) return { ok: false, reason: 'You do not own that claim' };
   if (q.dig) return { ok: false, reason: 'Already digging' };
   const target = q.layer + 1;
   const layer = QUARRY.layers[target];
@@ -370,17 +489,19 @@ export function startDig(state, biz) {
   return { ok: true };
 }
 
-export function setFace(biz, face) {
-  const q = biz.quarry;
+export function setFace(state, biz, face, siteId = null) {
+  const q = siteOf(state, biz, siteId);
+  if (!q) return { ok: false, reason: 'You do not own that claim' };
   if (face < 0 || face > q.layer) return { ok: false, reason: 'You have not dug down that far' };
   q.face = face;
   return { ok: true };
 }
 
-export function setJob(biz, workerId, job) {
+export function setJob(state, biz, workerId, job) {
   const w = biz.crew.find((c) => c.id === workerId);
   if (!w) return { ok: false, reason: 'No such worker' };
-  if (job === 'dig' && !biz.quarry.dig) return { ok: false, reason: 'Start digging deeper first' };
+  const site = siteOf(state, biz, w.site ?? null);
+  if (job === 'dig' && !(site && site.dig)) return { ok: false, reason: 'Start digging deeper first' };
   w.job = job === 'dig' ? 'dig' : 'quarry';
   return { ok: true };
 }

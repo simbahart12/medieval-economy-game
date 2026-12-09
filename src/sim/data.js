@@ -261,6 +261,35 @@ export const QUARRY = {
   minerNames: ['Garth', 'Mabel', 'Ulf', 'Brenna', 'Odo', 'Nell', 'Piers', 'Ysolde', 'Tam', 'Ingrid', 'Royce', 'Hett', 'Corin', 'Wyn', 'Dagny', 'Fenn'],
 };
 
+// Mining claims: rock outcrops outside town that any quarry can buy and dig.
+// Farther claims hold more and better stone, but carts take days to bring it in.
+// All numbers are first guesses for tuning.
+export const CLAIMS = {
+  minersPerPit: 3,
+  pitBase: 150, // coin for the 2nd pit in a claim (the 1st comes with the claim)
+  pitGrowth: 1.5, // each further pit costs this much more than the last
+  maxPits: 5,
+  haulPerDay: 2, // coin per cart load per day on the road
+  npcRate: 0.8, // stone per NPC miner, as a share of digRate
+  npcBuyChance: 0.2, // a week, for a town quarry run by someone else with coin to spare
+  npcPitChance: 0.15,
+  npcMaxPits: 3,
+  npcCoinBuffer: 200,
+  rivalChance: 0.08, // a week: an outside company buys a free claim
+  rivalMax: 2,
+  rivalKeepFree: 3, // outsiders leave at least this many claims for the town
+  rivalLeaveChance: 0.25, // a season: an outsider gives a claim up
+  rivals: ['Harrow Stone Company', 'The Vell brothers', 'Dunmere Masons'],
+  // x, y = plot on the map edge. travel = days by cart. stone = size of each layer. bonus = share of rough stone that is better here.
+  sites: [
+    { id: 'greycrag', name: 'Grey Crag', x: 27, y: 11, travel: 1, price: 300, stone: 1, bonus: 0 },
+    { id: 'hollow', name: 'Hollow Ridge', x: 27, y: 17, travel: 1, price: 400, stone: 1.1, bonus: 0.05 },
+    { id: 'raven', name: 'Raven Scar', x: 27, y: 4, travel: 2, price: 550, stone: 1.3, bonus: 0.1 },
+    { id: 'oldtor', name: 'Old Tor', x: 21, y: 27, travel: 2, price: 650, stone: 1.4, bonus: 0.12 },
+    { id: 'whitefell', name: 'Whitefell', x: 27, y: 25, travel: 3, price: 850, stone: 1.6, bonus: 0.18 },
+  ],
+};
+
 export const NPC_NAMES = [
   'Aldric', 'Berta', 'Cedric', 'Dunstan', 'Edith', 'Godwin', 'Hilda', 'Ivo', 'Joan', 'Leofric',
   'Matilda', 'Osric', 'Rowena', 'Sigrid', 'Tobin', 'Wulfric', 'Agnes', 'Bram', 'Elske', 'Harald',

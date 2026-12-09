@@ -42,6 +42,7 @@ export function drawTown(ctx, app, zoom = 2) {
       else if (isRoad(x, y) && isBuildable(s, x + 1, y) + isBuildable(s, x, y + 1) + isBuildable(s, x - 1, y) + isBuildable(s, x, y - 1) >= 1 && !outerEdge(x, y)) c = '#8f8450';
       else if (isBuildable(s, x, y)) c = v < 0.5 ? '#74a84c' : '#6ea248';
       else c = v < 0.5 ? '#4f7a38' : '#4b7435';
+      if (claimTile(s, x, y)) c = v < 0.5 ? '#8a8578' : '#857f72';
       drawTile(ctx, x, y, c, 'rgba(0,0,0,0.06)');
     }
   }
@@ -54,9 +55,10 @@ export function drawTown(ctx, app, zoom = 2) {
   // Objects, back to front.
   const objs = [];
   for (const b of s.buildings) objs.push({ depth: b.x + b.w - 1 + b.y + b.h - 1, b });
+  for (const c of s.claims || []) objs.push({ depth: c.x + c.y, claim: c });
   for (let x = 0; x < n; x++) {
     for (let y = 0; y < n; y++) {
-      if (isRoad(x, y) || isBuildable(s, x, y) || buildingAt(s, x, y)) continue;
+      if (isRoad(x, y) || isBuildable(s, x, y) || buildingAt(s, x, y) || claimTile(s, x, y)) continue;
       const v = hash(x, y, 7);
       const westy = x < CONFIG.townCenter ? 0.55 : 0.2;
       if (v < westy) objs.push({ depth: x + y, tree: { x, y, v } });
@@ -66,6 +68,7 @@ export function drawTown(ctx, app, zoom = 2) {
   objs.sort((a, b) => a.depth - b.depth);
   for (const o of objs) {
     if (o.b) drawBuilding(ctx, s, o.b, app);
+    else if (o.claim) drawClaim(ctx, s, o.claim, app);
     else if (o.tree) drawTree(ctx, o.tree);
     else drawRock(ctx, o.rock);
   }
@@ -80,6 +83,24 @@ export function drawTown(ctx, app, zoom = 2) {
     else drawTile(ctx, x, y, null, col);
   }
   ctx.restore();
+}
+
+function claimTile(s, x, y) {
+  return (s.claims || []).some((c) => c.x === x && c.y === y);
+}
+
+// A rock outcrop with a stake and a flag in the owner's colour: gold for you, blue for town rivals, red for outsiders.
+function drawClaim(ctx, s, c, app) {
+  const { x, y } = c;
+  drawBox(ctx, x + 0.08, y + 0.1, 0.5, 0.45, 9, '#9a958b');
+  drawBox(ctx, x + 0.5, y + 0.15, 0.4, 0.4, 6, '#8b867c');
+  drawBox(ctx, x + 0.2, y + 0.55, 0.45, 0.35, 4, '#a39e93');
+  if (c.pits) drawBox(ctx, x + 0.62, y + 0.6, 0.3, 0.3, 1, '#4a4740');
+  const mine = s.businesses.some((b) => b.owner === 'player' && b.id === c.owner);
+  const col = c.owner == null ? '#e8e0c8' : mine ? '#f2c230' : typeof c.owner === 'string' ? '#c0392b' : '#4f7fbf';
+  const p = toScreen(x + 0.85, y + 0.3);
+  drawFlag(ctx, { x: p.x, y: p.y - 4 }, col);
+  if (app.selectedClaimId === c.id) drawTile(ctx, x, y, null, '#f2c230');
 }
 
 function outerEdge(x, y) {
