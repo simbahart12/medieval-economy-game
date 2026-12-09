@@ -263,7 +263,7 @@ export function quarryForecast(state, biz, siteId = null) {
   if (!site) return out;
   const info = faceInfo(biz, site);
   const home = siteId == null;
-  const base = QUARRY.digRate * info.layer.yield * (info.exhausted ? QUARRY.scrapYield : 1) * (home ? winchMult(biz) * waterMult(q) : 1)
+  const base = QUARRY.digRate * info.layer.yield * (info.exhausted ? QUARRY.scrapYield : 1) * (home ? winchMult(biz) : 1) * waterMult(site)
     * toolMult(q) * season(state).output;
   for (const w of biz.crew) {
     if (w.job !== 'quarry' || !working(w) || (w.site ?? null) !== siteId) continue;
@@ -332,7 +332,7 @@ export function runQuarry(state, biz, note) {
       if (site.dig) {
         let work = 0;
         // The shaft goes down from the deepest layer, so water there slows it too.
-        const mult = (home ? winchMult(biz) * waterMult(q, q.layer) : 1) * toolMult(q) * season(state).dig;
+        const mult = (home ? winchMult(biz) : 1) * waterMult(site, site.layer) * toolMult(q) * season(state).dig;
         for (const w of biz.crew) if (w.job === 'dig' && working(w) && (w.site ?? null) === id) work += workerOutput(w) * mult;
         site.dig.done = round1(site.dig.done + work);
         const need = QUARRY.layers[site.dig.target].digWork;
@@ -365,17 +365,20 @@ export function runQuarry(state, biz, note) {
   crewLeaves(state, biz);
 }
 
-// Each day: tools wear, shoring rots, water rises or drains, and the walls may come down.
+export function pumpsAt(biz, siteId, site) {
+  return siteId == null ? pitCount(biz, 'pump', QUARRY.water.maxPumps) : Math.min(QUARRY.water.maxPumps, site.pumps || 0);
+}
+
+// Each day: tools wear, and at every site the shoring rots, water rises or drains, and the walls may come down.
 function pitWear(state, biz) {
   const q = biz.quarry;
   const S = QUARRY.supports;
   const sea = season(state);
   const rest = isRestDay(state, biz);
-  // NPC owners keep their quarries in order as part of their running costs.
+  // NPC owners keep their quarries and claims in order as part of their running costs.
   if (biz.owner !== 'player') {
+    for (const { site } of sitesOf(state, biz)) Object.assign(site, { supports: 100, water: 0 });
     q.tools = 100;
-    q.supports = 100;
-    q.water = 0;
     return;
   }
   for (const w of biz.crew) if (w.hurt) w.hurt--;
@@ -383,25 +386,29 @@ function pitWear(state, biz) {
     const miners = biz.crew.filter(working).length;
     q.tools = round1(Math.max(0, q.tools - miners * QUARRY.tools.wearPerMiner));
   }
-  q.supports = round1(Math.max(0, q.supports - (S.wearBase + q.layer * S.wearPerLayer)));
-  if (q.layer > 0) {
-    const pumped = pitCount(biz, 'pump', QUARRY.water.maxPumps) * QUARRY.water.pumpRate;
-    const before = q.water;
-    q.water = round1(clamp(q.water + sea.water - pumped, 0, 100));
-    if (before < 50 && q.water >= 50) addLog(state, `Water is rising in the ${QUARRY.layers[q.layer].name.toLowerCase()}. Work there is slowing. A pump would drain it.`, 'bad');
-  } else q.water = 0;
   if (q.tools < QUARRY.tools.blunt && q.tools + biz.crew.length * QUARRY.tools.wearPerMiner >= QUARRY.tools.blunt) {
     addLog(state, 'Your crew\'s tools are getting blunt. Mend them to keep output up.', 'warn');
   }
-  // Cave-in.
-  if (!rest && biz.crew.length && rngNext(state) < caveChance(q)) {
-    const fit = biz.crew.filter((w) => working(w) && w.site == null); // claims are open rock, not a deep pit
-    const w = fit.length ? fit[rngInt(state, fit.length)] : null;
-    const [lo, hi] = S.hurtDays;
-    if (w) w.hurt = lo + rngInt(state, hi - lo + 1);
-    for (const c of biz.crew) c.morale = clamp(c.morale + S.caveMorale, 0, 100);
-    q.supports = Math.min(100, q.supports + 20); // the fallen section is propped back up
-    addLog(state, `Cave-in! Part of the pit wall came down${w ? `. ${w.name} is hurt and off work for ${w.hurt} days` : ''}. The crew is shaken. Keep the shoring in repair.`, 'bad');
+  for (const { id, site, name } of sitesOf(state, biz)) {
+    const where = id == null ? '' : ` at ${name}`;
+    site.supports = round1(Math.max(0, (site.supports ?? 100) - (S.wearBase + site.layer * S.wearPerLayer)));
+    if (site.layer > 0) {
+      const pumped = pumpsAt(biz, id, site) * QUARRY.water.pumpRate;
+      const before = site.water || 0;
+      site.water = round1(clamp(before + sea.water - pumped, 0, 100));
+      if (before < 50 && site.water >= 50) addLog(state, `Water is rising in the ${QUARRY.layers[site.layer].name.toLowerCase()}${where}. Work there is slowing. A pump would drain it.`, 'bad');
+    } else site.water = 0;
+    // Cave-in.
+    const here = biz.crew.filter((w) => (w.site ?? null) === id);
+    if (!rest && here.length && rngNext(state) < caveChance(site)) {
+      const fit = here.filter(working);
+      const w = fit.length ? fit[rngInt(state, fit.length)] : null;
+      const [lo, hi] = S.hurtDays;
+      if (w) w.hurt = lo + rngInt(state, hi - lo + 1);
+      for (const c of biz.crew) c.morale = clamp(c.morale + S.caveMorale, 0, 100);
+      site.supports = Math.min(100, site.supports + 20); // the fallen section is propped back up
+      addLog(state, `Cave-in${where}! Part of the pit wall came down${w ? `. ${w.name} is hurt and off work for ${w.hurt} days` : ''}. The crew is shaken. Keep the shoring in repair.`, 'bad');
+    }
   }
 }
 
@@ -424,8 +431,10 @@ export function mendTools(state, biz) {
   return { ok: true, cost: m.coin + plankCost };
 }
 
-export function shorePit(state, biz) {
-  const s = shoreQuote(biz.quarry);
+export function shorePit(state, biz, siteId = null) {
+  const site = siteOf(state, biz, siteId);
+  if (!site) return { ok: false, reason: 'You do not own that claim' };
+  const s = shoreQuote(site);
   if (!s.pts) return { ok: false, reason: 'The shoring is sound' };
   const have = Math.min(biz.stock.log || 0, s.log);
   const buy = s.log - have;
@@ -439,15 +448,41 @@ export function shorePit(state, biz) {
     m.bought += buy;
     addCoin(state, biz, -cost, 'Timber for shoring');
   }
-  biz.quarry.supports = 100;
+  site.supports = 100;
   return { ok: true, cost };
+}
+
+// Claims have no floor plan, so a pump there is bought straight out: materials from stock first, the rest from the market.
+export function buyClaimPump(state, biz, siteId, cost) {
+  const site = siteOf(state, biz, siteId);
+  if (!site || siteId == null) return { ok: false, reason: 'You do not own that claim' };
+  if ((site.pumps || 0) >= QUARRY.water.maxPumps) return { ok: false, reason: `${QUARRY.water.maxPumps} pumps at most` };
+  let coin = 0;
+  const buys = {};
+  for (const [g, n] of Object.entries(cost)) {
+    const b = n - Math.min(biz.stock[g] || 0, n);
+    if (b && state.market.goods[g].stock < b) return { ok: false, reason: `The market is short of ${goodName(g)}` };
+    buys[g] = b;
+    coin += b * state.market.goods[g].price;
+  }
+  if (getCoin(state, biz) < coin) return { ok: false, reason: `Needs ${coin} coin` };
+  for (const [g, n] of Object.entries(cost)) {
+    biz.stock[g] = (biz.stock[g] || 0) - (n - buys[g]);
+    if (buys[g]) {
+      state.market.goods[g].stock -= buys[g];
+      state.market.goods[g].bought += buys[g];
+    }
+  }
+  if (coin) addCoin(state, biz, -coin, `Pump at ${site.name}`);
+  site.pumps = (site.pumps || 0) + 1;
+  return { ok: true, cost: coin };
 }
 
 // With upkeep on, the owner mends and shores as soon as things slip.
 export function autoUpkeep(state, biz) {
   if (!biz.autoCare || !biz.quarry) return;
   if (biz.quarry.tools < QUARRY.tools.blunt + 10) mendTools(state, biz);
-  if (biz.quarry.supports < 70) shorePit(state, biz);
+  for (const { id, site } of sitesOf(state, biz)) if (site.supports < 70) shorePit(state, biz, id);
 }
 
 function crewLeaves(state, biz) {

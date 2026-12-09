@@ -1,5 +1,5 @@
 // The town map: a grid of plots with roads, and rules for where buildings may go.
-import { BUILDING_TYPES, CONFIG } from './data.js';
+import { BUILDING_TYPES, CONFIG, CLAIMS } from './data.js';
 
 export function isRoad(x, y) {
   return x % CONFIG.roadEvery === 0 || y % CONFIG.roadEvery === 0;
@@ -45,7 +45,7 @@ export function canPlaceBuilding(state, type, x, y) {
       if (isRoad(i, j)) return { ok: false, reason: 'That is a road' };
       if (!isBuildable(state, i, j)) return { ok: false, reason: 'Outside the town edge' };
       if (buildingAt(state, i, j)) return { ok: false, reason: 'Plot taken' };
-      if ((state.claims || []).some((c) => c.x === i && c.y === j)) return { ok: false, reason: 'A mining claim' };
+      if ((state.claims || []).some((c) => i >= c.x && i < c.x + CLAIMS.size && j >= c.y && j < c.y + CLAIMS.size)) return { ok: false, reason: 'A mining claim' };
     }
   }
   if (!touchesRoad(x, y, w, h)) return { ok: false, reason: 'Needs road access' };

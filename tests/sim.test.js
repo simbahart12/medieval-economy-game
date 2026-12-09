@@ -548,3 +548,37 @@ test('claims: a quarry run by someone else buys claims, and old saves get claims
   const loaded = G.loadFromJson(JSON.stringify(old));
   assert.equal(loaded.claims.length, G.CLAIMS.sites.length);
 });
+
+test('claims are 2x2 on the map, and they wear, flood and take pumps like the town pit', () => {
+  const s = G.newGame({ trade: 'miner', seed: 65 });
+  const b = mine(s);
+  s.player.coin = 5000;
+  const c = s.claims[0];
+  assert.equal(G.claims.at(s, c.x + 1, c.y + 1), c);
+  assert.equal(G.canPlaceBuilding(s, 'cottage', c.x + 1, c.y + 1).ok, false);
+  G.claimBuy(s, b.id, c.id);
+  for (const w of b.crew) G.quarrySite(s, b.id, w.id, c.id);
+  c.layer = 1;
+  c.face = 1;
+  run(s, 10);
+  assert.ok(c.supports < 100, 'shoring rots');
+  assert.ok(c.water > 0, 'spring rain floods the claim');
+  assert.ok(G.quarry.waterMult(c, 1) < 1);
+  assert.ok(G.quarryShore(s, b.id, c.id).ok);
+  assert.equal(c.supports, 100);
+  assert.ok(G.claimPump(s, b.id, c.id).ok);
+  assert.equal(c.pumps, 1);
+  // Weak shoring can bring the claim's walls down on its own crew.
+  c.supports = 0;
+  c.layer = 3;
+  c.face = 3;
+  let caved = false;
+  for (let i = 0; i < 60 && !caved; i++) { c.supports = 0; G.endDay(s); caved = s.log.some((l) => l.text.startsWith(`Cave-in at ${c.name}`)); }
+  assert.ok(caved);
+  const old = JSON.parse(G.saveToJson(s));
+  old.version = 6;
+  for (const x of old.claims) { x.x = 27; delete x.supports; delete x.water; delete x.pumps; }
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  assert.equal(loaded.claims[0].x, G.CLAIMS.sites[0].x);
+  assert.equal(loaded.claims[1].water, 0);
+});

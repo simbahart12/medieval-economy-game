@@ -21,7 +21,7 @@ import {
 import * as Q from './quarry.js';
 import * as C from './claims.js';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -288,9 +288,13 @@ export function quarryMend(state, bizId) {
   const b = ownQuarry(state, bizId);
   return b ? Q.mendTools(state, b) : noQuarry;
 }
-export function quarryShore(state, bizId) {
+export function quarryShore(state, bizId, siteId = null) {
   const b = ownQuarry(state, bizId);
-  return b ? Q.shorePit(state, b) : noQuarry;
+  return b ? Q.shorePit(state, b, siteId) : noQuarry;
+}
+export function claimPump(state, bizId, claimId) {
+  const b = ownQuarry(state, bizId);
+  return b ? Q.buyClaimPump(state, b, claimId, INTERIOR_ITEMS.pump.cost) : noQuarry;
 }
 export function quarryAutoCare(state, bizId, on) {
   const b = ownQuarry(state, bizId);
@@ -506,6 +510,7 @@ export function loadFromJson(json) {
   if (s && s.version === 3) migrateV3(s);
   if (s && s.version === 4) migrateV4(s);
   if (s && s.version === 5) migrateV5(s);
+  if (s && s.version === 6) migrateV6(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -591,6 +596,16 @@ function migrateV5(s) {
   s.version = 6;
 }
 
+// Version 6 claims were one plot and could not flood or cave in.
+function migrateV6(s) {
+  for (const c of s.claims || []) {
+    const d = CLAIMS.sites.find((x) => x.id === c.id);
+    if (d) Object.assign(c, { x: d.x, y: d.y });
+    Object.assign(c, { supports: c.supports ?? 100, water: c.water ?? 0, pumps: c.pumps ?? 0 });
+  }
+  s.version = 7;
+}
+
 // Move the shop door along the front row.
 export function moveDoor(state, bizId, x) {
   const b = ownBiz(state, bizId);
@@ -618,5 +633,5 @@ export const quarry = {
   isContract: Q.isContract, jobNeed: Q.jobNeed,
   seasonOf: Q.seasonOf, season: Q.season, toolMult: Q.toolMult, waterMult: Q.waterMult, caveChance: Q.caveChance,
   mendQuote: Q.mendQuote, shoreQuote: Q.shoreQuote, pitCount,
-  sitesOf: Q.sitesOf, siteOf: Q.siteOf, siteCap: Q.siteCap, crewAt: Q.crewAt, onTheRoad: Q.onTheRoad, layerMix: Q.layerMix, ownedClaims: Q.ownedClaims,
+  sitesOf: Q.sitesOf, siteOf: Q.siteOf, siteCap: Q.siteCap, crewAt: Q.crewAt, onTheRoad: Q.onTheRoad, pumpsAt: Q.pumpsAt, layerMix: Q.layerMix, ownedClaims: Q.ownedClaims,
 };

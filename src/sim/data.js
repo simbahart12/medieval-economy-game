@@ -265,6 +265,7 @@ export const QUARRY = {
 // Farther claims hold more and better stone, but carts take days to bring it in.
 // All numbers are first guesses for tuning.
 export const CLAIMS = {
+  size: 2, // claims take up 2x2 plots on the map, like a quarry in town
   minersPerPit: 3,
   pitBase: 150, // coin for the 2nd pit in a claim (the 1st comes with the claim)
   pitGrowth: 1.5, // each further pit costs this much more than the last
@@ -282,11 +283,11 @@ export const CLAIMS = {
   rivals: ['Harrow Stone Company', 'The Vell brothers', 'Dunmere Masons'],
   // x, y = plot on the map edge. travel = days by cart. stone = size of each layer. bonus = share of rough stone that is better here.
   sites: [
-    { id: 'greycrag', name: 'Grey Crag', x: 27, y: 11, travel: 1, price: 300, stone: 1, bonus: 0 },
-    { id: 'hollow', name: 'Hollow Ridge', x: 27, y: 17, travel: 1, price: 400, stone: 1.1, bonus: 0.05 },
-    { id: 'raven', name: 'Raven Scar', x: 27, y: 4, travel: 2, price: 550, stone: 1.3, bonus: 0.1 },
-    { id: 'oldtor', name: 'Old Tor', x: 21, y: 27, travel: 2, price: 650, stone: 1.4, bonus: 0.12 },
-    { id: 'whitefell', name: 'Whitefell', x: 27, y: 25, travel: 3, price: 850, stone: 1.6, bonus: 0.18 },
+    { id: 'greycrag', name: 'Grey Crag', x: 26, y: 11, travel: 1, price: 300, stone: 1, bonus: 0 },
+    { id: 'hollow', name: 'Hollow Ridge', x: 26, y: 17, travel: 1, price: 400, stone: 1.1, bonus: 0.05 },
+    { id: 'raven', name: 'Raven Scar', x: 26, y: 4, travel: 2, price: 550, stone: 1.3, bonus: 0.1 },
+    { id: 'oldtor', name: 'Old Tor', x: 21, y: 26, travel: 2, price: 650, stone: 1.4, bonus: 0.12 },
+    { id: 'whitefell', name: 'Whitefell', x: 26, y: 25, travel: 3, price: 850, stone: 1.6, bonus: 0.18 },
   ],
 };
 

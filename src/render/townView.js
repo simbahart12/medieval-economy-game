@@ -55,7 +55,7 @@ export function drawTown(ctx, app, zoom = 2) {
   // Objects, back to front.
   const objs = [];
   for (const b of s.buildings) objs.push({ depth: b.x + b.w - 1 + b.y + b.h - 1, b });
-  for (const c of s.claims || []) objs.push({ depth: c.x + c.y, claim: c });
+  for (const c of s.claims || []) objs.push({ depth: c.x + c.y + 2, claim: c });
   for (let x = 0; x < n; x++) {
     for (let y = 0; y < n; y++) {
       if (isRoad(x, y) || isBuildable(s, x, y) || buildingAt(s, x, y) || claimTile(s, x, y)) continue;
@@ -79,28 +79,32 @@ export function drawTown(ctx, app, zoom = 2) {
     let col = 'rgba(255,255,255,0.9)';
     if (app.placing) col = app.placing.plots.some((p) => p.x === x && p.y === y) ? '#7dff7d' : '#ff6b6b';
     const b = buildingAt(s, x, y);
+    const cl = (s.claims || []).find((c) => x >= c.x && x < c.x + 2 && y >= c.y && y < c.y + 2);
     if (b && !app.placing) drawFootprint(ctx, b.x, b.y, b.w, b.h, null, col);
+    else if (cl && !app.placing) drawFootprint(ctx, cl.x, cl.y, 2, 2, null, col);
     else drawTile(ctx, x, y, null, col);
   }
   ctx.restore();
 }
 
 function claimTile(s, x, y) {
-  return (s.claims || []).some((c) => c.x === x && c.y === y);
+  return (s.claims || []).some((c) => x >= c.x && x < c.x + 2 && y >= c.y && y < c.y + 2);
 }
 
 // A rock outcrop with a stake and a flag in the owner's colour: gold for you, blue for town rivals, red for outsiders.
 function drawClaim(ctx, s, c, app) {
   const { x, y } = c;
-  drawBox(ctx, x + 0.08, y + 0.1, 0.5, 0.45, 9, '#9a958b');
-  drawBox(ctx, x + 0.5, y + 0.15, 0.4, 0.4, 6, '#8b867c');
-  drawBox(ctx, x + 0.2, y + 0.55, 0.45, 0.35, 4, '#a39e93');
-  if (c.pits) drawBox(ctx, x + 0.62, y + 0.6, 0.3, 0.3, 1, '#4a4740');
+  // Rocks along the back, pits dug into the front as the owner opens them.
+  drawBox(ctx, x + 0.1, y + 0.1, 0.8, 0.7, 14, '#9a958b');
+  drawBox(ctx, x + 1.0, y + 0.1, 0.85, 0.6, 10, '#8b867c');
+  drawBox(ctx, x + 0.1, y + 0.9, 0.6, 0.8, 8, '#a39e93');
+  const spots = [[1.0, 1.0], [1.45, 1.0], [1.0, 1.45], [1.45, 1.45], [0.75, 1.75]];
+  for (let i = 0; i < Math.min(c.pits, spots.length); i++) drawFootprint(ctx, x + spots[i][0], y + spots[i][1], 0.4, 0.4, '#4a4740', 'rgba(0,0,0,0.5)');
   const mine = s.businesses.some((b) => b.owner === 'player' && b.id === c.owner);
   const col = c.owner == null ? '#e8e0c8' : mine ? '#f2c230' : typeof c.owner === 'string' ? '#c0392b' : '#4f7fbf';
-  const p = toScreen(x + 0.85, y + 0.3);
+  const p = toScreen(x + 1.8, y + 0.4);
   drawFlag(ctx, { x: p.x, y: p.y - 4 }, col);
-  if (app.selectedClaimId === c.id) drawTile(ctx, x, y, null, '#f2c230');
+  if (app.selectedClaimId === c.id) drawFootprint(ctx, x, y, 2, 2, null, '#f2c230');
 }
 
 function outerEdge(x, y) {

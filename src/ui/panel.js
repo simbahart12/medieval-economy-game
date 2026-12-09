@@ -219,6 +219,21 @@ function siteLayers(biz, q, siteId) {
   return { layers, dig };
 }
 
+// Shoring and floodwater at a claim; the town pit shows these in its own section.
+function siteCondition(biz, site, siteId) {
+  const Qc = G.QUARRY;
+  const bar = (v, cls = '') => `<div class="bar ${cls}"><div style="width:${Math.max(0, Math.min(100, Math.round(v)))}%"></div></div>`;
+  const shore = G.quarry.shoreQuote(site);
+  const risk = G.quarry.caveChance(site);
+  const waterPct = Math.round((1 - G.quarry.waterMult(site, site.layer)) * 100);
+  const pumps = G.quarry.pumpsAt(biz, siteId, site);
+  const cost = Object.entries(G.INTERIOR_ITEMS.pump.cost).map(([g, n]) => `${n} ${goodName(g)}`).join(', ');
+  return `<div class="row"><span>Shoring <b>${Math.round(site.supports)}</b> <span class="${risk > 0.01 ? 'warn' : 'muted'}">cave-in risk ${risk >= 0.001 ? `${(risk * 100).toFixed(1)}% a day` : 'none'}</span></span>
+      <button class="sm" data-act="qShore" data-s="${esc(siteId)}" ${shore.pts ? '' : 'disabled'}>Shore up · ${shore.log} log${shore.log === 1 ? '' : 's'}</button></div>${bar(site.supports, site.supports < 50 ? 'low' : '')}
+    ${site.layer > 0 ? `<div class="row"><span>Floodwater <b>${Math.round(site.water)}</b>${waterPct ? ` <span class="warn">(−${waterPct}%)</span>` : ''} · ${pumps} pump${pumps === 1 ? '' : 's'}</span>
+      <button class="sm" data-act="cPump" data-c="${esc(siteId)}" ${pumps >= Qc.water.maxPumps ? 'disabled' : ''}>Add pump · ${cost}</button></div>${bar(site.water, 'water')}` : '<p class="muted">Water only gathers once you dig below the surface shelf.</p>'}`;
+}
+
 function claimOwnerText(s, c) {
   if (c.owner == null) return 'For sale';
   if (G.playerBusinesses(s).some((b) => b.id === c.owner)) return 'Yours';
@@ -241,7 +256,7 @@ function claimBody(app, c, full) {
     html += `<div class="row"><span>${c.pits} pit${c.pits === 1 ? '' : 's'} · miners <b>${n}</b> of ${cap}</span>
       ${c.pits < C.maxPits ? `<button class="sm" data-act="cPit" data-c="${esc(c.id)}">Open a pit · ${G.claims.pitCost(c)}</button>` : '<span class="muted">No room for more pits</span>'}</div>
       ${n ? `<p class="muted">Today: ${fc || 'nothing'}, arriving in ${c.travel} day${c.travel === 1 ? '' : 's'} (carting ${C.haulPerDay * c.travel} coin a load).</p>` : '<p class="warn">Nobody works here. Send miners from the crew list (Business tab).</p>'}
-      ${full ? `${layers}${dig}` : ''}`;
+      ${full ? `${layers}${dig}${siteCondition(biz, c, c.id)}` : ''}`;
   } else if (c.owner == null) {
     html += biz ? `<div class="row"><span class="muted">Comes with 1 pit for ${C.minersPerPit} miners. More pits cost more each time.</span><button class="sm" data-act="cBuy" data-c="${esc(c.id)}">Buy · ${c.price}</button></div>`
       : '<p class="muted">Only a quarry can buy and work a claim.</p>';
@@ -265,7 +280,7 @@ function claimsCard(app) {
     return `<div class="claim ${mine ? 'mine' : ''}"><div class="row"><b>${esc(c.name)}</b><span class="tag ${c.owner == null ? '' : mine ? 'good' : 'bad'}">${claimOwnerText(s, c)}</span></div>${claimBody(app, c, mine)}</div>`;
   }).join('');
   return `<section class="card" id="claims"><h2>Claims outside town</h2>
-    <p class="muted">Rock outcrops on the edge of the map. Buy one to dig more stone than the town pit holds. Farther claims have richer rock but the carts take longer. Other quarries buy them too.</p>${rows}</section>`;
+    <p class="muted">Rock outcrops on the edge of the map. Buy one to dig more stone than the town pit holds. Farther claims have richer rock but the carts take longer. Claims need shoring and flood when you dig deep, just like the town pit. Other quarries buy them too.</p>${rows}</section>`;
 }
 
 function offersWaiting(s) {

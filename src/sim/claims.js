@@ -8,13 +8,14 @@ import { addCoin, getCoin } from './accounts.js';
 export function makeClaims() {
   return CLAIMS.sites.map((d) => ({
     id: d.id, name: d.name, x: d.x, y: d.y, travel: d.travel, price: d.price, bonus: d.bonus,
-    owner: null, ownerName: null, pits: 0,
+    owner: null, ownerName: null, pits: 0, supports: 100, water: 0, pumps: 0,
     layer: 0, face: 0, left: QUARRY.layers.map((l) => Math.round(l.stone * d.stone)), dig: null,
   }));
 }
 
 export function claimAt(state, x, y) {
-  return (state.claims || []).find((c) => c.x === x && c.y === y) || null;
+  const n = CLAIMS.size;
+  return (state.claims || []).find((c) => x >= c.x && x < c.x + n && y >= c.y && y < c.y + n) || null;
 }
 
 export function getClaim(state, id) {
@@ -96,6 +97,6 @@ export function claimsSeasonly(state, addLog) {
     // Outsiders worked it for a while: some of the top stone is gone.
     c.left[c.face] = Math.round(c.left[c.face] * 0.7);
     addLog(state, `${c.ownerName} gave up the ${c.name} claim. It is for sale again.`, 'good');
-    Object.assign(c, { owner: null, ownerName: null, pits: 0 });
+    Object.assign(c, { owner: null, ownerName: null, pits: 0, supports: 100, water: 0, pumps: 0 });
   }
 }
