@@ -2,14 +2,14 @@
 // The UI only calls functions in this file and reads the state object.
 // The state is plain JSON, which is also the save file format.
 import {
-  TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS,
+  TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS, LAYOUT,
   GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, goodName,
 } from './data.js';
 import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
 import { housing, updateRadius, canPlaceBuilding, validPlots } from './town.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool, storageUsed, storageCap } from './accounts.js';
-import { canPlaceItem, itemSize, interiorStats, gridFor, findItem, pitSlots, winchCount, pitCount, defaultPit, autoPlace } from './interior.js';
+import { canPlaceItem, itemSize, interiorStats, gridFor, findItem, pitSlots, winchCount, pitCount, defaultPit, autoPlace, shopLayout, pickDoorX, doorCell } from './interior.js';
 import {
   createBusiness, runProduction, autoBuyInputs, sellOutputs, canHire,
   npcPrepare, npcWeeklyReview, laborCapacity, planLabor, serveCustomers, hasShop, customersExpected,
@@ -20,7 +20,7 @@ import {
 } from './construction.js';
 import * as Q from './quarry.js';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -479,6 +479,7 @@ export function loadFromJson(json) {
   if (s && s.version === 1) migrateV1(s);
   if (s && s.version === 2) migrateV2(s);
   if (s && s.version === 3) migrateV3(s);
+  if (s && s.version === 4) migrateV4(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -552,13 +553,31 @@ function migrateV3(s) {
   s.version = 4;
 }
 
+// Version 4 shops had no door: put one on the front row, on a free cell near the middle.
+function migrateV4(s) {
+  for (const b of s.businesses) if (b.interior && b.interior.doorX == null) b.interior.doorX = pickDoorX(b.interior);
+  s.version = 5;
+}
+
+// Move the shop door along the front row.
+export function moveDoor(state, bizId, x) {
+  const b = ownBiz(state, bizId);
+  if (!b) return { ok: false, reason: 'Not your building' };
+  const g = b.interior;
+  if (x < 0 || x >= g.w) return { ok: false, reason: 'The door goes on the front wall' };
+  const it = g.items.find((i) => { const [w, h] = itemSize(i.type, i.rot); return x >= i.x && x < i.x + w && g.h - 1 >= i.y && g.h - 1 < i.y + h; });
+  if (it) return { ok: false, reason: 'Something is in the way. Move it first.' };
+  g.doorX = x;
+  return { ok: true };
+}
+
 // Re-exported so the UI needs only this module.
 export {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, orderPayment,
   housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
   canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
   sellPrice, buyPrice, QUARRY, goodName, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS,
-  orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount,
+  orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount, shopLayout, doorCell, LAYOUT,
 };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,

@@ -300,7 +300,7 @@ function marketCard(app) {
   return `<section class="card"><h2>Market</h2>
     <table class="mkt"><tr><th>Good</th><th class="num">Price</th><th class="num">Market</th><th class="num">You</th><th></th></tr>${rows}</table>
     <p class="muted">The market trades only the lowest grade of a material. Stone (Good) and (Fine) are sold by quarries to customers in their shops, at the price shown; the Market column for them is what the shops hold.</p>
-    <p class="muted">You buy at the price shown and sell for ${Math.round(CONFIG.marketSpread * 100)}% of it (always at least 1 coin less)${biz && G.interiorStats(biz).appeal ? `, plus ${Math.min(G.interiorStats(biz).appeal, CONFIG.maxAppealBonus)}% from your shop's appeal` : ''}.</p></section>`;
+    <p class="muted">You buy at the price shown and sell for ${Math.round(CONFIG.marketSpread * 100)}% of it (always at least 1 coin less)${biz && G.shopLayout(biz.interior).appeal ? `, plus ${Math.min(G.shopLayout(biz.interior).appeal, CONFIG.maxAppealBonus)}% from your shop's layout appeal` : ''}.</p></section>`;
 }
 
 function noticeCard(app) {
@@ -424,11 +424,33 @@ function expandCard(app, biz) {
     ${rows}${pick}</section>`;
 }
 
+// What the layout is doing, with tips on what to fix.
+function layoutCard(app, biz, L) {
+  const own = biz.owner === 'player';
+  const tips = [];
+  if (L.doorBlocked) tips.push(['bad', 'The door is blocked, so nobody can get in. Move the door or clear the spot.']);
+  if (!L.counter) tips.push(['bad', `No counter customers can reach. Most turn round (×${G.LAYOUT.noCounterMult} customers).`]);
+  if (L.crowd < 1) tips.push(['warn', `Crowded: only ${Math.round(L.free * 100)}% of the floor is open to walk on. Customers want ${Math.round(G.LAYOUT.freeTarget * 100)}%.`]);
+  const zero = Object.entries(L.items).filter(([, v]) => v.value === 0);
+  const unreach = zero.filter(([, v]) => v.why.startsWith('customers cannot')).length;
+  const backSigns = zero.filter(([, v]) => v.why.startsWith('signs only')).length;
+  const farShelves = Object.values(L.items).filter((v) => v.why.startsWith('too far')).length;
+  if (unreach) tips.push(['warn', `${unreach} item${unreach === 1 ? '' : 's'} customers cannot reach (walled in by other furniture).`]);
+  if (backSigns) tips.push(['warn', `${backSigns} sign${backSigns === 1 ? ' is' : 's are'} not on the front row, so nobody outside sees ${backSigns === 1 ? 'it' : 'them'}.`]);
+  if (farShelves) tips.push(['warn', `${farShelves} display shel${farShelves === 1 ? 'f is' : 'ves are'} more than ${G.LAYOUT.nearCounter} tiles from a counter and sell${farShelves === 1 ? 's' : ''} poorly.`]);
+  if (!tips.length) tips.push(['good', 'Good layout. Shelves near a counter and open floor bring the most customers.']);
+  return `<h3>Shop layout ${G.hasShop(biz) ? `<span class="muted">customers ×${(L.mult).toFixed(2)}</span>` : ''}</h3>
+    <ul class="tips">${tips.map(([k, t]) => `<li class="${k}">${esc(t)}</li>`).join('')}</ul>
+    <p class="muted">Customers come in at the door (yellow arrow) and walk on open floor. A counter is where they pay; display shelves within ${G.LAYOUT.nearCounter} tiles of one sell much better. Signs only work on the front row. Keep about ${Math.round(G.LAYOUT.freeTarget * 100)}% of the floor open.</p>
+    <div class="row wrap"><button class="sm ${app.layoutView ? 'on' : ''}" data-act="layoutView">${app.layoutView ? 'Hide' : 'Show'} layout</button>${own ? `<button class="sm ${app.tool && app.tool.door ? 'on' : ''}" data-act="toolDoor">Move door</button>` : ''}</div>`;
+}
+
 function interiorPanel(app) {
   const s = app.state;
   const biz = G.getBusiness(s, app.interiorBizId);
   if (!biz) return '';
   const st = G.interiorStats(biz);
+  const L = G.shopLayout(biz.interior);
   const own = biz.owner === 'player';
   const t = TRADES[biz.trade];
   const tool = app.tool || {};
@@ -467,7 +489,8 @@ function interiorPanel(app) {
     ${editing}
     <table class="ledger">${rows}
     <tr><td>Storage</td><td class="num">${G.storageUsed(biz)} / ${G.storageCap(biz)}</td></tr>
-    <tr><td>Appeal (${G.hasShop(biz) ? 'more customers, ' : ''}sale price bonus)</td><td class="num">${st.appeal} (+${Math.min(st.appeal, CONFIG.maxAppealBonus)}%)</td></tr>${cust}</table>
-    ${sel ? `<p>Selected: <b>${esc(sel.type === 'station' ? t.stationName : INTERIOR_ITEMS[sel.type].name)}</b>, ${esc(INTERIOR_ITEMS[sel.type].info)}.</p>` : ''}
+    <tr><td>Layout appeal (market price bonus)</td><td class="num">${L.appeal} (+${Math.min(L.appeal, CONFIG.maxAppealBonus)}%)</td></tr>${cust}</table>
+    ${layoutCard(app, biz, L)}
+    ${sel ? `<p>Selected: <b>${esc(sel.type === 'station' ? t.stationName : INTERIOR_ITEMS[sel.type].name)}</b>, ${esc(INTERIOR_ITEMS[sel.type].info)}.${L.items[sel.id] ? ` Here it gives <b>${L.items[sel.id].value}</b> appeal: ${esc(L.items[sel.id].why)}.` : ''}</p>` : ''}
     <button class="primary" data-act="exit">Back to town</button></section>${own ? expandCard(app, biz) : ''}${palette}`;
 }

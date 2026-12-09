@@ -1,6 +1,7 @@
 // Draws a building interior on its own screen. Reads state only.
 // A quarry shows two grids side by side: its building (the shop floor) and its pit.
-import { itemSize, canPlaceItem, gridFor, itemAt } from '../sim/interior.js';
+import { itemSize, canPlaceItem, gridFor, itemAt, shopLayout, doorCell } from '../sim/interior.js';
+import { INTERIOR_ITEMS } from '../sim/data.js';
 import { TH, toScreen, toTile, drawTile, drawBox, drawFootprint, shade, hash } from './iso.js';
 import { ITEM_STYLE, decorate, drawWinch, drawMiner } from './buildingArt.js';
 
@@ -74,6 +75,30 @@ function quad(ctx, pts, fill) {
   ctx.stroke();
 }
 
+// The shop door: a dark threshold on the front row with an arrow pointing in.
+function drawDoor(ctx, part) {
+  const d = doorCell(part.grid);
+  if (!d) return;
+  drawTile(ctx, part.ox + d.x, part.oy + d.y, '#5b3b22', '#f2c230');
+  const c = toScreen(part.ox + d.x + 0.5, part.oy + d.y + 0.5);
+  ctx.fillStyle = '#f2c230';
+  const x = Math.round(c.x);
+  const y = Math.round(c.y);
+  ctx.fillRect(x - 1, y - 3, 2, 5);
+  ctx.fillRect(x - 3, y - 3, 6, 1);
+  ctx.fillRect(x - 2, y - 4, 4, 1);
+}
+
+// Layout view: open floor customers can walk on (green) or cannot reach (red).
+function drawLayoutCells(ctx, part, L) {
+  const g = part.grid;
+  for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+    const c = L.cells[L.key(x, y)];
+    if (!c) continue;
+    drawTile(ctx, part.ox + x, part.oy + y, c === 'walk' ? 'rgba(125,255,125,0.18)' : 'rgba(255,90,90,0.32)', null);
+  }
+}
+
 function drawRoomShell(ctx, part) {
   const it = part.grid;
   const wallH = 28;
@@ -121,7 +146,7 @@ function drawPitShell(ctx, part, biz) {
   ctx.restore();
 }
 
-function drawItems(ctx, app, part) {
+function drawItems(ctx, app, part, L = null) {
   const tool = app.tool || {};
   const items = [...part.grid.items].sort((a, b) => {
     const [aw, ah] = itemSize(a.type, a.rot);
@@ -143,7 +168,11 @@ function drawItems(ctx, app, part) {
       continue;
     }
     const st = ITEM_STYLE[item.type] || ITEM_STYLE.chest;
-    const top = drawBox(ctx, x, y, w, h, st.h, st.color, { inset: 0.12, outline: sel ? '#fff' : 'rgba(0,0,0,0.4)' });
+    // In layout view, outline what helps (gold), what does nothing (red).
+    let outline = sel ? '#fff' : 'rgba(0,0,0,0.4)';
+    const info = L && L.items[item.id];
+    if (info && !sel) outline = info.value === 0 ? '#ff6b6b' : info.value > (INTERIOR_ITEMS[item.type].appeal || 0) ? '#f2c230' : outline;
+    const top = drawBox(ctx, x, y, w, h, st.h, st.color, { inset: 0.12, outline });
     decorate(ctx, item.type, top);
   }
   ctx.restore();
@@ -176,9 +205,16 @@ export function drawInterior(ctx, app) {
   ctx.save();
   ctx.translate(0, -TH / 2);
 
+  const showLayout = !!(app.layoutView || tool.type || tool.move || tool.door) && biz.interior.doorX != null;
+  const L = biz.interior.doorX != null ? shopLayout(biz.interior) : null;
   for (const part of parts) {
     if (part.key === 'pit') drawPitShell(ctx, part, biz);
-    else drawRoomShell(ctx, part);
+    else {
+      drawRoomShell(ctx, part);
+      if (showLayout) drawLayoutCells(ctx, part, L);
+      drawDoor(ctx, part);
+      if (tool.door) for (let x = 0; x < part.grid.w; x++) drawTile(ctx, part.ox + x, part.oy + part.grid.h - 1, null, '#f2c230');
+    }
   }
 
   // Edit mode: the strips you can add, and any already on order.
@@ -219,7 +255,7 @@ export function drawInterior(ctx, app) {
   }
 
   for (const part of parts) {
-    drawItems(ctx, app, part);
+    drawItems(ctx, app, part, part.key === 'floor' && showLayout ? L : null);
     if (part.key === 'pit') drawCrew(ctx, biz, part);
   }
 

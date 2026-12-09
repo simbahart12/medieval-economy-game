@@ -1,6 +1,6 @@
 // Businesses: workers, production, and the simple rules NPC owners follow.
 import { TRADES, RECIPES, GOODS, BUILDING_TYPES, CONFIG, NPC_NAMES, CUSTOMERS, goodName } from './data.js';
-import { defaultInterior, defaultPit, appealBonus } from './interior.js';
+import { defaultInterior, defaultPit, shopLayout } from './interior.js';
 import { rngNext, rngInt } from './rng.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool } from './accounts.js';
 import { marketBuy, marketSell, buyPrice, sellPrice } from './market.js';
@@ -147,7 +147,7 @@ export function hasShop(biz) {
 export function customersExpected(biz, state = null) {
   const tiles = biz.interior.w * biz.interior.h;
   const sea = state && biz.quarry ? season(state).customers : 1;
-  return tiles * CUSTOMERS.perFloorTile * (1 + appealBonus(biz)) * sea;
+  return tiles * CUSTOMERS.perFloorTile * shopLayout(biz.interior).mult * sea;
 }
 
 // Customers come in, buy the shop-only goods they want at the full price, and leave.

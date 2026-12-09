@@ -437,3 +437,52 @@ test('short weeks cost reputation and too many cancel the contract', () => {
   assert.equal(c.status, 'failed');
   assert.ok(s.player.reputation < rep);
 });
+
+// ---------- Shop layout ----------
+
+test('shop layout: shelves by a counter beat shelves far away, back-wall signs do nothing', () => {
+  const s = G.newGame({ trade: 'miner', seed: 51 });
+  const b = mine(s);
+  b.interior.w = 6; b.interior.h = 6; b.interior.doorX = 3;
+  b.interior.items = [{ id: 901, type: 'counter', x: 0, y: 4, rot: 0 }];
+  const near = { id: 902, type: 'shelf', x: 1, y: 3, rot: 0 };
+  const far = { id: 903, type: 'shelf', x: 5, y: 0, rot: 0 };
+  const backSign = { id: 904, type: 'sign', x: 3, y: 0, rot: 0 };
+  b.interior.items.push(near, far, backSign);
+  const L = G.shopLayout(b.interior);
+  assert.ok(L.items[902].value > G.INTERIOR_ITEMS.shelf.appeal);
+  assert.ok(L.items[903].value < G.INTERIOR_ITEMS.shelf.appeal);
+  assert.equal(L.items[904].value, 0);
+});
+
+test('shop layout: a blocked door means no customers, no counter means few, crowding hurts', () => {
+  const s = G.newGame({ trade: 'miner', seed: 52 });
+  const b = mine(s);
+  const base = G.customersExpected(b);
+  const counter = b.interior.items.find((i) => i.type === 'counter');
+  b.interior.items = b.interior.items.filter((i) => i !== counter);
+  assert.ok(G.customersExpected(b) < base * 0.5, 'no counter');
+  b.interior.items.push(counter);
+  // Fill the floor with chests: crowded.
+  let id = 950;
+  for (let y = 0; y < b.interior.h; y++) for (let x = 0; x < b.interior.w; x++) {
+    if (G.canPlaceItem(b.interior, 'chest', x, y, 0) && !(y === b.interior.h - 2)) b.interior.items.push({ id: id++, type: 'chest', x, y, rot: 0 });
+  }
+  assert.ok(G.customersExpected(b) < base, 'crowded');
+  // The door cell cannot be built on.
+  const d = G.doorCell(b.interior);
+  assert.equal(G.canPlaceItem(b.interior, 'chest', d.x, d.y, 0), false);
+});
+
+test('the door can move along the front row, and old saves get one', () => {
+  const s = G.newGame({ trade: 'miner', seed: 53 });
+  const b = mine(s);
+  assert.ok(G.moveDoor(s, b.id, 3).ok);
+  assert.equal(G.doorCell(b.interior).x, 3);
+  assert.equal(G.moveDoor(s, b.id, 0).ok, false, 'the sign is there');
+  const old = JSON.parse(G.saveToJson(s));
+  old.version = 4;
+  for (const x of old.businesses) delete x.interior.doorX;
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  for (const x of loaded.businesses) assert.ok(x.interior.doorX != null);
+});

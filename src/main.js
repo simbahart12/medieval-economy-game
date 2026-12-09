@@ -185,6 +185,12 @@ function clickInterior(w, touch = false) {
   }
   const hit = interiorHit(biz, w);
   const at = hit && hit.item;
+  if (tool && tool.door) {
+    if (!hit || hit.part !== 'floor') return;
+    const r = act('moveDoor', biz.id, hit.x);
+    if (r.ok) app.tool = null;
+    return result(r, 'Door moved.');
+  }
   if (!tool || biz.owner !== 'player') {
     app.selectedItemId = at ? at.id : null;
     return render();
@@ -293,6 +299,8 @@ const actions = {
   toolMove: () => { app.tool = { move: true, rot: 0 }; render(); },
   toolRemove: () => { app.tool = { remove: true }; render(); },
   toolNone: () => { app.tool = null; app.expandPick = null; render(); },
+  toolDoor: () => { app.tool = { door: true }; render(); toast(touchFirst ? 'Tap a spot on the front row for the door.' : 'Click a spot on the front row for the door.'); },
+  layoutView: () => { app.layoutView = !app.layoutView; render(); },
   toolExpand: () => {
     app.tool = { expand: true };
     app.expandPick = null;

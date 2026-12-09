@@ -222,3 +222,7 @@ select.qual { margin-left: 4px; padding: 2px 4px; }
 .order.new { background: rgba(224, 165, 38, 0.12); }
 .log li.offer { color: #f2c230; }
 .toast.offer { border-color: #e0a526; color: #f2c230; }
+.tips { margin: 4px 0; padding-left: 18px; }
+.tips li { margin: 2px 0; }
+.tips li.bad { color: #ff8a80; }
+.tips li.good { color: var(--good); }

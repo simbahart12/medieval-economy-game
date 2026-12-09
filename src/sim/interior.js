@@ -1,5 +1,5 @@
 // Interiors: a small grid per building with placed items.
-import { INTERIOR_ITEMS, CONFIG, QUARRY } from './data.js';
+import { INTERIOR_ITEMS, CONFIG, QUARRY, LAYOUT } from './data.js';
 
 export function itemSize(type, rot) {
   const d = INTERIOR_ITEMS[type];
@@ -18,8 +18,104 @@ export function interiorStats(biz) {
   return s;
 }
 
+// Market sale-price bonus from the shop's layout appeal (capped).
 export function appealBonus(biz) {
-  return Math.min(interiorStats(biz).appeal, CONFIG.maxAppealBonus) / 100;
+  if (!biz.interior) return 0;
+  return Math.min(shopLayout(biz.interior).appeal, CONFIG.maxAppealBonus) / 100;
+}
+
+// ---------- Shop layout ----------
+
+// The door sits on the front row (the edge facing the street). Shops have doorX; other grids have no door.
+export function doorCell(grid) {
+  if (grid.doorX == null) return null;
+  return { x: Math.min(grid.doorX, grid.w - 1), y: grid.h - 1 };
+}
+
+// The free front-row cell nearest the middle, for a new or converted shop.
+export function pickDoorX(grid) {
+  const mid = Math.floor(grid.w / 2);
+  const order = [...Array(grid.w).keys()].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+  return order.find((x) => !itemAt(grid, x, grid.h - 1)) ?? mid;
+}
+
+function itemCells(it) {
+  const [w, h] = itemSize(it.type, it.rot);
+  const out = [];
+  for (let x = it.x; x < it.x + w; x++) for (let y = it.y; y < it.y + h; y++) out.push({ x, y });
+  return out;
+}
+
+// Works out how good a shop's layout is. Returns:
+//  appeal: total layout appeal; mult: customer multiplier from it;
+//  items: { [id]: { value, why } } for every item; cells: 'walk' | 'blocked' per empty cell;
+//  reachable empty share, counter found, door blocked.
+export function shopLayout(grid) {
+  const W = grid.w;
+  const H = grid.h;
+  const key = (x, y) => y * W + x;
+  const door = doorCell(grid);
+  const occupied = new Map();
+  for (const it of grid.items) for (const c of itemCells(it)) occupied.set(key(c.x, c.y), it);
+  // Walk in from the door over open floor.
+  const reach = new Set();
+  const doorBlocked = !door || occupied.has(key(door.x, door.y));
+  if (!doorBlocked) {
+    const q = [door];
+    reach.add(key(door.x, door.y));
+    while (q.length) {
+      const { x, y } = q.shift();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const k = key(nx, ny);
+        if (reach.has(k) || occupied.has(k)) continue;
+        reach.add(k);
+        q.push({ x: nx, y: ny });
+      }
+    }
+  }
+  const touches = (it) => itemCells(it).some(({ x, y }) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => reach.has(key(x + dx, y + dy))));
+  const items = {};
+  const counters = grid.items.filter((it) => INTERIOR_ITEMS[it.type].appeal && it.type === 'counter' && touches(it));
+  const dist = (a, b) => {
+    let best = 99;
+    for (const p of itemCells(a)) for (const q of itemCells(b)) best = Math.min(best, Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)));
+    return best;
+  };
+  let appeal = 0;
+  for (const it of grid.items) {
+    const base = INTERIOR_ITEMS[it.type].appeal || 0;
+    if (!base) continue;
+    let value = base;
+    let why = '';
+    if (!touches(it)) { value = 0; why = 'customers cannot reach it'; }
+    else if (it.type === 'sign') {
+      const front = itemCells(it).some((c) => c.y === H - 1);
+      if (LAYOUT.signFrontOnly && !front) { value = 0; why = 'signs only work on the front row, by the street'; }
+      else why = 'seen from the street';
+    } else if (it.type === 'shelf') {
+      const near = counters.some((c) => dist(it, c) <= LAYOUT.nearCounter);
+      value = Math.round(base * (near ? LAYOUT.nearCounterMult : LAYOUT.shelfAlone));
+      why = near ? 'next to a counter: sells well' : 'too far from a counter';
+    } else if (it.type === 'counter') why = 'customers pay here';
+    items[it.id] = { value, why };
+    appeal += value;
+  }
+  const empty = W * H - occupied.size;
+  const free = reach.size / (W * H);
+  const crowd = Math.min(1, free / LAYOUT.freeTarget);
+  appeal = Math.round(appeal * crowd);
+  const bonus = LAYOUT.maxCustomerBonus * (appeal / (appeal + LAYOUT.half));
+  let mult = (1 + bonus) * crowd;
+  if (!counters.length) mult *= LAYOUT.noCounterMult;
+  if (doorBlocked) mult = 0;
+  const cells = {};
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!occupied.has(key(x, y))) cells[key(x, y)] = reach.has(key(x, y)) ? 'walk' : 'blocked';
+  }
+  return { appeal, mult, items, cells, key, free, crowd, counter: counters.length > 0, doorBlocked, empty };
 }
 
 export function itemAt(interior, x, y) {
@@ -33,6 +129,8 @@ export function itemAt(interior, x, y) {
 export function canPlaceItem(interior, type, x, y, rot, ignoreId = null) {
   const [w, h] = itemSize(type, rot);
   if (x < 0 || y < 0 || x + w > interior.w || y + h > interior.h) return false;
+  const door = doorCell(interior);
+  if (door && door.x >= x && door.x < x + w && door.y >= y && door.y < y + h) return false;
   for (let i = x; i < x + w; i++) {
     for (let j = y; j < y + h; j++) {
       const hit = itemAt(interior, i, j);
@@ -93,28 +191,24 @@ export function defaultPit(w, h, nextId) {
   return pit;
 }
 
-// Starting furniture: enough stations for the starting crew, one storage item and a counter.
-// A quarry's building gets no stations (its crew works in the pit) but a sign out front.
-export function defaultInterior(trade, w, h, workers, nextId) {
-  const interior = { w, h, items: [] };
-  if (trade === 'miner') {
-    for (const type of ['counter', 'chest', 'sign']) autoPlace(interior, type, nextId);
-    return interior;
+// Put an item at a chosen spot if it fits, else wherever it fits first.
+function placeAt(grid, type, x, y, rot, nextId) {
+  if (canPlaceItem(grid, type, x, y, rot)) {
+    const it = { id: nextId(), type, x, y, rot };
+    grid.items.push(it);
+    return it;
   }
-  const add = (type) => {
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        for (const rot of [0, 1]) {
-          if (canPlaceItem(interior, type, x, y, rot)) {
-            interior.items.push({ id: nextId(), type, x, y, rot });
-            return;
-          }
-        }
-      }
-    }
-  };
-  for (let i = 0; i < Math.ceil(workers / 2); i++) add('station');
-  add(trade === 'builder' ? 'rack' : 'chest');
-  add('counter');
+  return autoPlace(grid, type, nextId);
+}
+
+// Starting furniture: enough stations for the starting crew and a storage item at the back,
+// a counter near the front and a sign on the front row, with the door left clear.
+// A quarry's building gets no stations (its crew works in the pit).
+export function defaultInterior(trade, w, h, workers, nextId) {
+  const interior = { w, h, items: [], doorX: Math.floor(w / 2) };
+  if (trade !== 'miner') for (let i = 0; i < Math.ceil(workers / 2); i++) autoPlace(interior, 'station', nextId);
+  placeAt(interior, trade === 'builder' ? 'rack' : 'chest', w - 1, 0, 0, nextId);
+  placeAt(interior, 'counter', 0, h - 2, 0, nextId);
+  placeAt(interior, 'sign', 0, h - 1, 0, nextId);
   return interior;
 }
