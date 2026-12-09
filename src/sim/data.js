@@ -121,7 +121,7 @@ export const LAYOUT = {
   nearCounter: 2, // a display shelf this close to a counter (in tiles) sells better
   nearCounterMult: 1.6,
   shelfAlone: 0.5, // a shelf with no counter in reach
-  signFrontOnly: true, // signs only work on the front row, by the street
+  signFrontOnly: true, // signs only work along the door wall (x = 0), by the street
   freeTarget: 0.4, // share of the floor customers need open; less feels crowded
   noCounterMult: 0.3, // customers who find nowhere to pay mostly turn round
   half: 40, // layout appeal giving +50% customers (diminishing: +100% at most)

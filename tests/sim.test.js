@@ -443,7 +443,7 @@ test('short weeks cost reputation and too many cancel the contract', () => {
 test('shop layout: shelves by a counter beat shelves far away, back-wall signs do nothing', () => {
   const s = G.newGame({ trade: 'miner', seed: 51 });
   const b = mine(s);
-  b.interior.w = 6; b.interior.h = 6; b.interior.doorX = 3;
+  b.interior.w = 6; b.interior.h = 6; b.interior.doorY = 2;
   b.interior.items = [{ id: 901, type: 'counter', x: 0, y: 4, rot: 0 }];
   const near = { id: 902, type: 'shelf', x: 1, y: 3, rot: 0 };
   const far = { id: 903, type: 'shelf', x: 5, y: 0, rot: 0 };
@@ -478,13 +478,13 @@ test('the door can move along the front row, and old saves get one', () => {
   const s = G.newGame({ trade: 'miner', seed: 53 });
   const b = mine(s);
   assert.ok(G.moveDoor(s, b.id, 3).ok);
-  assert.equal(G.doorCell(b.interior).x, 3);
+  assert.deepEqual(G.doorCell(b.interior), { x: 0, y: 3 });
   assert.equal(G.moveDoor(s, b.id, 0).ok, false, 'the sign is there');
   const old = JSON.parse(G.saveToJson(s));
   old.version = 4;
-  for (const x of old.businesses) delete x.interior.doorX;
+  for (const x of old.businesses) delete x.interior.doorY;
   const loaded = G.loadFromJson(JSON.stringify(old));
-  for (const x of loaded.businesses) assert.ok(x.interior.doorX != null);
+  for (const x of loaded.businesses) assert.ok(x.interior.doorY != null && x.interior.doorX == null);
 });
 
 test('claims: buy one, open pits (each dearer), send miners, and stone arrives by cart', () => {

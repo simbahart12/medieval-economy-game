@@ -9,7 +9,7 @@ import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
 import { housing, updateRadius, canPlaceBuilding, validPlots } from './town.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool, storageUsed, storageCap } from './accounts.js';
-import { canPlaceItem, itemSize, interiorStats, gridFor, findItem, pitSlots, winchCount, pitCount, defaultPit, autoPlace, shopLayout, pickDoorX, doorCell } from './interior.js';
+import { canPlaceItem, itemSize, interiorStats, gridFor, findItem, pitSlots, winchCount, pitCount, defaultPit, autoPlace, shopLayout, pickDoorY, doorCell } from './interior.js';
 import {
   createBusiness, runProduction, autoBuyInputs, sellOutputs, canHire,
   npcPrepare, npcWeeklyReview, laborCapacity, planLabor, serveCustomers, hasShop, customersExpected,
@@ -21,7 +21,7 @@ import {
 import * as Q from './quarry.js';
 import * as C from './claims.js';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -511,6 +511,7 @@ export function loadFromJson(json) {
   if (s && s.version === 4) migrateV4(s);
   if (s && s.version === 5) migrateV5(s);
   if (s && s.version === 6) migrateV6(s);
+  if (s && s.version === 7) migrateV7(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -584,10 +585,19 @@ function migrateV3(s) {
   s.version = 4;
 }
 
-// Version 4 shops had no door: put one on the front row, on a free cell near the middle.
+// Version 4 shops had no door. migrateV7 puts one in.
 function migrateV4(s) {
-  for (const b of s.businesses) if (b.interior && b.interior.doorX == null) b.interior.doorX = pickDoorX(b.interior);
   s.version = 5;
+}
+
+// Up to version 7 the door was on the front row. Now it is in the far left wall.
+function migrateV7(s) {
+  for (const b of s.businesses) {
+    if (!b.interior) continue;
+    delete b.interior.doorX;
+    b.interior.doorY = pickDoorY(b.interior);
+  }
+  s.version = 8;
 }
 
 // Version 5 had no claims outside town.
@@ -606,15 +616,15 @@ function migrateV6(s) {
   s.version = 7;
 }
 
-// Move the shop door along the front row.
-export function moveDoor(state, bizId, x) {
+// Move the shop door along the far left wall.
+export function moveDoor(state, bizId, y) {
   const b = ownBiz(state, bizId);
   if (!b) return { ok: false, reason: 'Not your building' };
   const g = b.interior;
-  if (x < 0 || x >= g.w) return { ok: false, reason: 'The door goes on the front wall' };
-  const it = g.items.find((i) => { const [w, h] = itemSize(i.type, i.rot); return x >= i.x && x < i.x + w && g.h - 1 >= i.y && g.h - 1 < i.y + h; });
+  if (y < 0 || y >= g.h) return { ok: false, reason: 'The door goes in the left wall' };
+  const it = g.items.find((i) => { const [w, h] = itemSize(i.type, i.rot); return i.x === 0 && y >= i.y && y < i.y + h; });
   if (it) return { ok: false, reason: 'Something is in the way. Move it first.' };
-  g.doorX = x;
+  g.doorY = y;
   return { ok: true };
 }
 

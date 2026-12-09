@@ -75,7 +75,7 @@ function quad(ctx, pts, fill) {
   ctx.stroke();
 }
 
-// The shop door: a dark threshold on the front row with an arrow pointing in.
+// The shop door: a dark threshold by the left wall with an arrow pointing in.
 function drawDoor(ctx, part) {
   const d = doorCell(part.grid);
   if (!d) return;
@@ -108,6 +108,15 @@ function drawRoomShell(ctx, part) {
   const up = (p) => ({ x: p.x, y: p.y - wallH });
   quad(ctx, [o, ex, up(ex), up(o)], '#8c7b68');
   quad(ctx, [o, ey, up(ey), up(o)], '#a3917c');
+  // The doorway in the left wall, if this room has one.
+  const d = doorCell(it);
+  if (d) {
+    const a = toScreen(part.ox, part.oy + d.y + 0.15);
+    const b = toScreen(part.ox, part.oy + d.y + 0.85);
+    const lift = (p, h) => ({ x: p.x, y: p.y - h });
+    quad(ctx, [a, b, lift(b, 20), lift(a, 20)], '#3a2616');
+    quad(ctx, [lift(a, 20), lift(b, 20), lift(b, 22), lift(a, 22)], '#6b4a2c');
+  }
   for (let y = 0; y < it.h; y++) {
     for (let x = 0; x < it.w; x++) {
       drawTile(ctx, part.ox + x, part.oy + y, (x + y) % 2 ? '#b08455' : '#a87d4f', 'rgba(0,0,0,0.12)');
@@ -205,15 +214,15 @@ export function drawInterior(ctx, app) {
   ctx.save();
   ctx.translate(0, -TH / 2);
 
-  const showLayout = !!(app.layoutView || tool.type || tool.move || tool.door) && biz.interior.doorX != null;
-  const L = biz.interior.doorX != null ? shopLayout(biz.interior) : null;
+  const showLayout = !!(app.layoutView || tool.type || tool.move || tool.door) && biz.interior.doorY != null;
+  const L = biz.interior.doorY != null ? shopLayout(biz.interior) : null;
   for (const part of parts) {
     if (part.key === 'pit') drawPitShell(ctx, part, biz);
     else {
       drawRoomShell(ctx, part);
       if (showLayout) drawLayoutCells(ctx, part, L);
       drawDoor(ctx, part);
-      if (tool.door) for (let x = 0; x < part.grid.w; x++) drawTile(ctx, part.ox + x, part.oy + part.grid.h - 1, null, '#f2c230');
+      if (tool.door) for (let y = 0; y < part.grid.h; y++) drawTile(ctx, part.ox, part.oy + y, null, '#f2c230');
     }
   }
 

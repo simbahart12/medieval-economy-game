@@ -521,12 +521,12 @@ function layoutCard(app, biz, L) {
   const backSigns = zero.filter(([, v]) => v.why.startsWith('signs only')).length;
   const farShelves = Object.values(L.items).filter((v) => v.why.startsWith('too far')).length;
   if (unreach) tips.push(['warn', `${unreach} item${unreach === 1 ? '' : 's'} customers cannot reach (walled in by other furniture).`]);
-  if (backSigns) tips.push(['warn', `${backSigns} sign${backSigns === 1 ? ' is' : 's are'} not on the front row, so nobody outside sees ${backSigns === 1 ? 'it' : 'them'}.`]);
+  if (backSigns) tips.push(['warn', `${backSigns} sign${backSigns === 1 ? ' is' : 's are'} not on the door wall, so nobody outside sees ${backSigns === 1 ? 'it' : 'them'}.`]);
   if (farShelves) tips.push(['warn', `${farShelves} display shel${farShelves === 1 ? 'f is' : 'ves are'} more than ${G.LAYOUT.nearCounter} tiles from a counter and sell${farShelves === 1 ? 's' : ''} poorly.`]);
   if (!tips.length) tips.push(['good', 'Good layout. Shelves near a counter and open floor bring the most customers.']);
   return `<h3>Shop layout ${G.hasShop(biz) ? `<span class="muted">customers ×${(L.mult).toFixed(2)}</span>` : ''}</h3>
     <ul class="tips">${tips.map(([k, t]) => `<li class="${k}">${esc(t)}</li>`).join('')}</ul>
-    <p class="muted">Customers come in at the door (yellow arrow) and walk on open floor. A counter is where they pay; display shelves within ${G.LAYOUT.nearCounter} tiles of one sell much better. Signs only work on the front row. Keep about ${Math.round(G.LAYOUT.freeTarget * 100)}% of the floor open.</p>
+    <p class="muted">Customers come in at the door (yellow arrow) and walk on open floor. A counter is where they pay; display shelves within ${G.LAYOUT.nearCounter} tiles of one sell much better. Signs only work along the door wall (the far left). Keep about ${Math.round(G.LAYOUT.freeTarget * 100)}% of the floor open.</p>
     <div class="row wrap"><button class="sm ${app.layoutView ? 'on' : ''}" data-act="layoutView">${app.layoutView ? 'Hide' : 'Show'} layout</button>${own ? `<button class="sm ${app.tool && app.tool.door ? 'on' : ''}" data-act="toolDoor">Move door</button>` : ''}</div>`;
 }
 

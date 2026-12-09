@@ -196,7 +196,8 @@ function clickInterior(w, touch = false) {
   const at = hit && hit.item;
   if (tool && tool.door) {
     if (!hit || hit.part !== 'floor') return;
-    const r = act('moveDoor', biz.id, hit.x);
+    if (hit.x !== 0) return toast(touchFirst ? 'Tap a spot along the left wall for the door.' : 'Click a spot along the left wall for the door.', 'bad');
+    const r = act('moveDoor', biz.id, hit.y);
     if (r.ok) app.tool = null;
     return result(r, 'Door moved.');
   }
@@ -315,7 +316,7 @@ const actions = {
   toolMove: () => { app.tool = { move: true, rot: 0 }; render(); },
   toolRemove: () => { app.tool = { remove: true }; render(); },
   toolNone: () => { app.tool = null; app.expandPick = null; render(); },
-  toolDoor: () => { app.tool = { door: true }; render(); toast(touchFirst ? 'Tap a spot on the front row for the door.' : 'Click a spot on the front row for the door.'); },
+  toolDoor: () => { app.tool = { door: true }; render(); toast(touchFirst ? 'Tap a spot along the left wall for the door.' : 'Click a spot along the left wall for the door.'); },
   layoutView: () => { app.layoutView = !app.layoutView; render(); },
   toolExpand: () => {
     app.tool = { expand: true };

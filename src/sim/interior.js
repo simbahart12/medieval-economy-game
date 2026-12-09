@@ -26,17 +26,17 @@ export function appealBonus(biz) {
 
 // ---------- Shop layout ----------
 
-// The door sits on the front row (the edge facing the street). Shops have doorX; other grids have no door.
+// The door is in the far left wall (column x = 0, the street side). Shops have doorY; other grids have no door.
 export function doorCell(grid) {
-  if (grid.doorX == null) return null;
-  return { x: Math.min(grid.doorX, grid.w - 1), y: grid.h - 1 };
+  if (grid.doorY == null) return null;
+  return { x: 0, y: Math.min(grid.doorY, grid.h - 1) };
 }
 
-// The free front-row cell nearest the middle, for a new or converted shop.
-export function pickDoorX(grid) {
-  const mid = Math.floor(grid.w / 2);
-  const order = [...Array(grid.w).keys()].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
-  return order.find((x) => !itemAt(grid, x, grid.h - 1)) ?? mid;
+// The free cell along the left wall nearest the middle, for a new or converted shop.
+export function pickDoorY(grid) {
+  const mid = Math.floor(grid.h / 2);
+  const order = [...Array(grid.h).keys()].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+  return order.find((y) => !itemAt(grid, 0, y)) ?? mid;
 }
 
 function itemCells(it) {
@@ -92,8 +92,8 @@ export function shopLayout(grid) {
     let why = '';
     if (!touches(it)) { value = 0; why = 'customers cannot reach it'; }
     else if (it.type === 'sign') {
-      const front = itemCells(it).some((c) => c.y === H - 1);
-      if (LAYOUT.signFrontOnly && !front) { value = 0; why = 'signs only work on the front row, by the street'; }
+      const front = itemCells(it).some((c) => c.x === 0);
+      if (LAYOUT.signFrontOnly && !front) { value = 0; why = 'signs only work along the door wall, by the street'; }
       else why = 'seen from the street';
     } else if (it.type === 'shelf') {
       const near = counters.some((c) => dist(it, c) <= LAYOUT.nearCounter);
@@ -202,13 +202,13 @@ function placeAt(grid, type, x, y, rot, nextId) {
 }
 
 // Starting furniture: enough stations for the starting crew and a storage item at the back,
-// a counter near the front and a sign on the front row, with the door left clear.
+// a counter near the door and a sign on the door wall, with the door left clear.
 // A quarry's building gets no stations (its crew works in the pit).
 export function defaultInterior(trade, w, h, workers, nextId) {
-  const interior = { w, h, items: [], doorX: Math.floor(w / 2) };
+  const interior = { w, h, items: [], doorY: Math.floor(h / 2) };
   if (trade !== 'miner') for (let i = 0; i < Math.ceil(workers / 2); i++) autoPlace(interior, 'station', nextId);
   placeAt(interior, trade === 'builder' ? 'rack' : 'chest', w - 1, 0, 0, nextId);
-  placeAt(interior, 'counter', 0, h - 2, 0, nextId);
-  placeAt(interior, 'sign', 0, h - 1, 0, nextId);
+  placeAt(interior, 'counter', 1, h - 1, 0, nextId);
+  placeAt(interior, 'sign', 0, 0, 0, nextId);
   return interior;
 }
