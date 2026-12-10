@@ -351,12 +351,21 @@ function contractsCard(app) {
   const active = s.contracts.filter((c) => c.status === 'active');
   const recent = s.contracts.filter((c) => c.status === 'done' || c.status === 'failed').slice(-3).reverse();
   const kindTag = (c) => G.quarry.isContract(c) ? '<span class="tag">Contract</span>' : '<span class="tag">Buy order</span>';
+  // Pay per stone against selling it yourself: the market's sell price, or the full shop price
+  // for grades only shops sell. Green when the job pays more.
+  const vsSell = (c) => {
+    const per = G.quarry.isContract(c) ? c.payWeek / c.perWeek : c.pay / c.qty;
+    const own = GOODS[c.good].shopOnly ? s.market.goods[c.good].price : G.sellPrice(s, c.good, biz);
+    if (!own) return '';
+    const pct = Math.round((per / own - 1) * 100);
+    return ` <span class="${pct >= 0 ? 'good' : 'bad'}"><b>${pct >= 0 ? '+' : ''}${pct}%</b> vs selling (${fmt(per)} a stone, not ${own})</span>`;
+  };
   const offerRow = (c) => {
     const g = goodName(c.good);
     const left = G.QUARRY.offerDays - (s.day - c.posted);
     const what = G.quarry.isContract(c)
-      ? `${c.perWeek} ${esc(g)} every week · ${c.payWeek} coin a week<div class="muted">For ${esc(c.note)}. Runs ${c.seasons} seasons (${c.weeks} weeks, ${c.pay} coin in all). Short weeks cost reputation.`
-      : `${c.qty} ${esc(g)} · pays ${c.pay}<div class="muted">For ${esc(c.note)}. ${c.days} days to deliver once taken.`;
+      ? `${c.perWeek} ${esc(g)} every week · ${c.payWeek} coin a week${vsSell(c)}<div class="muted">For ${esc(c.note)}. Runs ${c.seasons} seasons (${c.weeks} weeks, ${c.pay} coin in all). Short weeks cost reputation.`
+      : `${c.qty} ${esc(g)} · pays ${c.pay}${vsSell(c)}<div class="muted">For ${esc(c.note)}. ${c.days} days to deliver once taken.`;
     return `<div class="order new"><div>${kindTag(c)} <b>${esc(c.client)}</b> · ${what} Offer ends in ${left} day${left === 1 ? '' : 's'}.</div></div>
       <span class="btns"><button class="sm primary" data-act="cAccept" data-id="${c.id}">Take</button><button class="sm" data-act="cDecline" data-id="${c.id}">No</button></span></div>`;
   };
