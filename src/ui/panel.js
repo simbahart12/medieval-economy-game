@@ -18,6 +18,7 @@ export function headerHtml(app) {
   const coinCls = s.player.coin < 0 ? 'bad' : '';
   return `
     <div class="brand">Medieval Economy Game</div>
+    <nav class="topnav" aria-label="Panel sections">${tabsHtml(app)}</nav>
     <div class="stat"><span class="lbl">${esc(d.season)}, year ${d.year}</span><b>Day ${d.dayOfSeason}</b></div>
     <div class="stat"><span class="lbl">Coin</span><b class="${coinCls}">${fmt(s.player.coin)}</b></div>
     <div class="stat hide-sm"><span class="lbl">Net worth</span><b>${fmt(G.netWorth(s))}</b></div>
@@ -26,7 +27,7 @@ export function headerHtml(app) {
     <button class="primary" data-act="endDay" ${s.player.gameOver ? 'disabled' : ''} title="Space">End day</button>`;
 }
 
-// Tab bar used on phones, where the panel shows one group of cards at a time.
+// The panel's tabs: in the top bar on desktop, in a bar under the map on phones.
 export function tabsHtml(app) {
   if (app.scene === 'interior') return '';
   const open = G.activeOrders(app.state).filter((o) => o.status === 'open').length;
