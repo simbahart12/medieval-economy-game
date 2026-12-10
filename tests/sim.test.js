@@ -593,6 +593,7 @@ test('ranks: earned at week end, claims need rank 2, and the lord takes a weekly
   assert.ok(s.businesses.filter((x) => x.owner === 'npc').every((x) => x.rank === G.RANKS.npcStartRank));
   assert.ok(G.claimBuy(s, b.id, s.claims[0].id).ok, 'rank 1 may own one claim');
   assert.equal(G.claimBuy(s, b.id, s.claims[1].id).ok, false, 'but not a second');
+  s.player.coin += 1000;
   assert.ok(G.claimPit(s, b.id, s.claims[0].id).ok, 'pits inside it are fine');
   s.claims[0].pits = 1;
   // A second quarry needs rank 2; a first workshop in a new trade does not.
