@@ -42,8 +42,6 @@ export function panelHtml(app) {
   const parts = [];
   if (s.player.gameOver) parts.push(`<section class="card bad"><h2>Game over</h2><p>You went bankrupt. Start a new game from the Game section below.</p></section>`);
   if (app.placing) parts.push(placingCard(app));
-  if (app.selectedBuildingId) parts.push(selectedCard(app));
-  if (app.selectedClaimId) parts.push(claimCard(app, app.selectedClaimId, true));
   const tab = (html, t) => html.replace('<section ', `<section data-tab="${t}" `);
   const focus = focusBiz(app);
   if (focus && focus.quarry) {
@@ -84,6 +82,14 @@ function help(html, label = 'How it works') {
   return `<details class="help"><summary>${label}</summary><p>${html}</p></details>`;
 }
 
+// What you clicked on the map, shown in a box over the map.
+export function mapInfoHtml(app) {
+  if (app.scene === 'interior' || !app.state) return '';
+  if (app.selectedClaimId) return claimCard(app, app.selectedClaimId, true);
+  if (app.selectedBuildingId) return selectedCard(app);
+  return '';
+}
+
 function placingCard(app) {
   return `<section class="card hl"><h2>Choose a plot</h2>
     <p>${esc(app.placing.label)} Click a highlighted plot on the map. Plots need road access and must be inside the town edge.</p>
@@ -101,7 +107,7 @@ function selectedCard(app) {
   else if (b.status === 'planned') body = `<p>Plot set aside. ${order && order.status === 'open' ? 'Waiting for a builder to take the order.' : 'Waiting for the builder to gather materials.'}</p>`;
   else if (b.status === 'construction' && order) body = `<p>Under construction: ${Math.round((order.laborDone / order.laborNeeded) * 100)}% done.</p>`;
   else if (bt.housing) body = `<p>Home for ${bt.housing} townsfolk.</p>`;
-  return `<section class="card"><h2>${esc(bt.name)}</h2>${body}<button data-act="deselect">Close</button></section>`;
+  return `<section class="card"><button class="close" data-act="deselect" aria-label="Close">×</button><h2>${esc(bt.name)}</h2>${body}</section>`;
 }
 
 function businessCard(app) {
@@ -322,8 +328,7 @@ function claimBody(app, c, full) {
 function claimCard(app, id) {
   const c = G.claims.get(app.state, id);
   if (!c) return '';
-  return `<section class="card hl"><h2>${esc(c.name)} <span class="tag">${claimOwnerText(app.state, c)}</span></h2>${claimBody(app, c, true)}
-    <button data-act="deselect">Close</button></section>`;
+  return `<section class="card"><button class="close" data-act="deselect" aria-label="Close">×</button><h2>${esc(c.name)} <span class="tag">${claimOwnerText(app.state, c)}</span></h2>${claimBody(app, c, true)}</section>`;
 }
 
 function claimsCard(app) {

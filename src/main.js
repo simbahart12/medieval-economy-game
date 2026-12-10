@@ -3,7 +3,7 @@ import * as G from './sim/game.js';
 import { createView } from './render/view.js';
 import { drawTown, tileAtWorld, townCenterWorld, CUTAWAY_ZOOM } from './render/townView.js';
 import { drawInterior, interiorHit, cellFor, interiorCenterWorld, interiorBounds } from './render/interiorView.js';
-import { headerHtml, panelHtml, tabsHtml, esc } from './ui/panel.js';
+import { headerHtml, panelHtml, tabsHtml, mapInfoHtml, esc } from './ui/panel.js';
 import * as J from './sim/journal.js';
 import { initDevTools } from './ui/devtools.js';
 
@@ -133,6 +133,13 @@ function clickTown(t) {
   }
   app.selectedClaimId = null;
   const b = app.state.buildings.find((x) => t.x >= x.x && t.x < x.x + x.w && t.y >= x.y && t.y < x.y + x.h);
+  if (b && b.type === 'market') {
+    app.selectedBuildingId = null;
+    app.tab = 'market';
+    render();
+    $('#side').scrollTop = 0;
+    return;
+  }
   if (b && b.businessId && b.status === 'built') {
     enterBuilding(b.businessId);
   } else {
@@ -406,6 +413,9 @@ function render() {
   side.dataset.tab = app.tab;
   side.scrollTop = scroll;
   $('#tabs').innerHTML = tabsHtml(app);
+  const info = mapInfoHtml(app);
+  $('#mapInfo').innerHTML = info;
+  $('#mapInfo').hidden = !info;
   if (app.scene === 'interior') {
     app.pendingStrips = {};
     for (const part of ['floor', 'pit']) {
