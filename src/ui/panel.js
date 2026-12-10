@@ -44,14 +44,24 @@ export function panelHtml(app) {
   if (app.selectedBuildingId) parts.push(selectedCard(app));
   if (app.selectedClaimId) parts.push(claimCard(app, app.selectedClaimId, true));
   const tab = (html, t) => html.replace('<section ', `<section data-tab="${t}" `);
-  const jobs = contractsCard(app);
-  // Waiting offers go to the top, so they are hard to miss.
-  if (offersWaiting(s)) parts.push(tab(jobs, 'you'));
-  parts.push(tab(businessCard(app), 'you'));
-  if (!offersWaiting(s)) parts.push(tab(jobs, 'you'));
-  const quarryOwner = G.playerBusinesses(s).some((b) => b.quarry);
-  parts.push(tab(claimsCard(app), quarryOwner ? 'you' : 'town'));
-  parts.push(tab(ledgerCard(app), 'you'));
+  const focus = focusBiz(app);
+  if (focus && focus.quarry) {
+    // A quarry has a lot going on: one sub-tab at a time.
+    const sub = QUARRY_SUBS.some(([k]) => k === app.sub) ? app.sub : 'overview';
+    const offers = offersWaiting(s);
+    parts.push(tab(`<section class="subtabs">${QUARRY_SUBS.map(([k, label]) => `<button class="${sub === k ? 'on' : ''}" data-act="sub" data-s="${k}">${label}${k === 'jobs' && offers ? ` <span class="badge">${offers}</span>` : ''}</button>`).join('')}</section>`, 'you'));
+    if (offers && sub !== 'jobs') parts.push(tab(`<section class="banner"><span><b>${offers} new stone job${offers === 1 ? '' : 's'}</b> waiting for an answer.</span><button class="sm primary" data-act="sub" data-s="jobs">See jobs</button></section>`, 'you'));
+    if (sub === 'overview') {
+      parts.push(tab(businessCard(app), 'you'));
+      parts.push(tab(ledgerCard(app), 'you'));
+    } else if (sub === 'crew') parts.push(tab(`<section class="card"><h2>Crew</h2>${quarryWork(app, focus, 'crew')}</section>`, 'you'));
+    else if (sub === 'pit') parts.push(tab(`<section class="card"><h2>The town pit</h2>${quarryWork(app, focus, 'pit')}</section>`, 'you'));
+    else if (sub === 'claims') parts.push(tab(claimsCard(app), 'you'));
+    else parts.push(tab(contractsCard(app), 'you'));
+  } else {
+    parts.push(tab(businessCard(app), 'you'));
+    parts.push(tab(ledgerCard(app), 'you'));
+  }
   parts.push(tab(marketCard(app), 'market'));
   parts.push(tab(boardCard(app), 'market'));
   parts.push(tab(noticeCard(app), 'orders'));
@@ -59,6 +69,18 @@ export function panelHtml(app) {
   parts.push(tab(logCard(app), 'town'));
   parts.push(tab(gameCard(app), 'town'));
   return parts.join('');
+}
+
+const QUARRY_SUBS = [['overview', 'Overview'], ['crew', 'Crew'], ['pit', 'Pit'], ['claims', 'Claims'], ['jobs', 'Jobs']];
+
+function focusBiz(app) {
+  const mine = G.playerBusinesses(app.state);
+  return mine.find((b) => b.id === app.focusId) || mine[0];
+}
+
+// Explanations stay one tap away instead of filling the panel.
+function help(html, label = 'How it works') {
+  return `<details class="help"><summary>${label}</summary><p>${html}</p></details>`;
 }
 
 function placingCard(app) {
@@ -94,7 +116,7 @@ function businessCard(app) {
     : '';
   let work = '';
   if (t.quarry && biz.quarry) {
-    work = quarryWork(app, biz);
+    work = quarryWork(app, biz, 'overview');
   } else if (t.kind === 'extract') {
     const [g, per] = Object.entries(t.yieldPerWorker)[0];
     work = `<p>Each worker digs ${per} ${goodName(g)} a day. Today: about ${per * biz.workers}.</p>`;
@@ -118,9 +140,7 @@ function businessCard(app) {
     <h2>${esc(biz.name)} <span class="tag">${esc(t.name)}</span></h2>
     ${rep.note ? `<p class="warn">${esc(rep.note)}</p>` : ''}
     ${rankBlock(app, biz)}
-    <div class="row"><span>Workers <b>${biz.workers}</b> of ${slots} places</span>
-      <span><button class="sm" data-act="hire">Hire</button>${biz.crew ? '' : ' <button class="sm" data-act="fire">Let go</button>'}</span></div>
-    <p class="muted">${G.laborPool(s)} townsfolk looking for work. Wages ${fmt(G.quarry.dailyWage(biz) / Math.max(biz.workers, 1))} coin a day each, paid in ${d.daysToWages} day${d.daysToWages === 1 ? '' : 's'} (${fmt(biz.wagesOwed + G.quarry.dailyWage(biz) * d.daysToWages)} due).</p>
+    ${biz.crew ? '' : hireRow(app, biz)}
     ${work}
     <p><b>Yesterday:</b> ${t.kind === 'build' ? esc(rep.work || 'no building work') : made ? `made ${made}` : 'made nothing'}${usedG ? `; used ${usedG}` : ''}.</p>
     <p><b>Storage</b> ${G.storageUsed(biz)} / ${G.storageCap(biz)}: ${stock}</p>
@@ -131,6 +151,14 @@ function businessCard(app) {
 }
 
 // Rank: where you stand in your profession, what the next rank needs, buying in, and the royalty.
+function hireRow(app, biz) {
+  const s = app.state;
+  const d = G.dateInfo(s);
+  return `<div class="row"><span>Workers <b>${biz.workers}</b> of ${G.workerSlots(biz)} places</span>
+      <span><button class="sm" data-act="hire">Hire</button>${biz.crew ? '' : ' <button class="sm" data-act="fire">Let go</button>'}</span></div>
+    <p class="muted">${G.laborPool(s)} townsfolk looking for work. Wages ${fmt(G.quarry.dailyWage(biz) / Math.max(biz.workers, 1))} coin a day each, paid in ${d.daysToWages} day${d.daysToWages === 1 ? '' : 's'} (${fmt(biz.wagesOwed + G.quarry.dailyWage(biz) * d.daysToWages)} due).</p>`;
+}
+
 function rankBlock(app, biz) {
   const s = app.state;
   const R = G.ranks;
@@ -141,12 +169,13 @@ function rankBlock(app, biz) {
   const steps = [1, 2, 3, 4, 5].map((i) => `<span class="pip ${i <= rank ? 'on' : ''}" title="${esc(R.name(biz, i))}"></span>`).join('');
   const needs = p ? `<ul class="needs">${p.items.map((i) => `<li class="${i.ok ? 'ok' : ''}">${i.ok ? '✓' : '○'} ${esc(i.text)} <span class="muted">(${esc(i.have)})</span></li>`).join('')}</ul>` : '';
   return `<div class="rank"><div class="row"><span><b>Rank ${rank}: ${esc(R.name(biz))}</b></span><span class="pips">${steps}</span></div>
-    ${p ? `<p class="muted">Next, ${esc(R.name(biz, p.next))}. Ranks are earned at the end of a week once all of these are met:</p>${needs}` : '<p class="muted">The top of your trade.</p>'}
+    ${p ? `<p class="muted">Next: ${esc(R.name(biz, p.next))}</p>${needs}` : '<p class="muted">The top of your trade.</p>'}
     ${q.ok ? `<div class="row"><span class="muted">Or buy in now: someone in this trade ranks high enough.</span><button class="sm" data-act="buyRank" data-id="${biz.id}">Buy rank ${q.next} · ${q.price}</button></div>` : ''}
-    <p class="muted">Lord's royalty: ${roy} coin a week (by rank${G.quarry.ownedClaims(s, biz).length ? ', plus your claims and their pits' : ''}).</p></div>`;
+    <p class="muted">Lord's royalty: ${roy} coin a week.</p>
+    ${help(`Ranks are earned at the end of a week once everything on the list is met. You can buy in part way up if another owner in your trade ranks high enough. The lord's royalty goes up with your rank${G.quarry.ownedClaims(s, biz).length ? ', plus 5 for each claim and each pit in it' : ''}.`, 'About ranks')}</div>`;
 }
 
-function quarryWork(app, biz) {
+function quarryWork(app, biz, part = 'all') {
   const s = app.state;
   const q = biz.quarry;
   const Qc = G.QUARRY;
@@ -174,6 +203,14 @@ function quarryWork(app, biz) {
   const pay = Object.entries(Qc.pay).map(([k, p]) => `<button class="sm ${biz.pay === k ? 'on' : ''}" data-act="qPay" data-p="${k}">${p.name} ${p.wage}</button>`).join('');
   const aleWait = Qc.aleEveryDays - (s.day - biz.lastAle);
   const cust = biz.lastReport.customers;
+  if (part === 'overview') {
+    const working = biz.crew.filter((w) => !w.hurt).length;
+    return `<div class="row"><span>Crew <b>${biz.workers}</b> of ${G.workerSlots(biz)}${working < biz.workers ? ` <span class="warn">(${biz.workers - working} hurt)</span>` : ''}</span><button class="sm" data-act="sub" data-s="crew">Crew</button></div>
+      <div class="row"><span>Digging the <b>${esc(Qc.layers[q.face].name.toLowerCase())}</b>${q.dig ? ' · shaft going down' : ''}</span><button class="sm" data-act="sub" data-s="pit">Pit</button></div>
+      <p>Today's dig: ${fcText}${rest ? ' (rest day: nothing)' : ''}.</p>
+      ${road ? `<p class="muted">On carts from your claims: ${road}.</p>` : ''}
+      ${q.tools < Qc.tools.blunt ? '<p class="warn">Tools are blunt. Mend them on the Pit tab.</p>' : ''}${q.supports < 50 ? '<p class="warn">Shoring is weak. Shore up on the Pit tab.</p>' : ''}`;
+  }
   const pitInfo = `<p class="muted">Pit ${biz.pit.w}×${biz.pit.h}: room for ${G.pitSlots(biz.pit)} miners${claimed.length ? ` (${G.workerSlots(biz)} with your claims)` : ''}. ${G.winchCount(biz)} winch${G.winchCount(biz) === 1 ? '' : 'es'} (+${Math.round(G.winchCount(biz) * Qc.winchBonus * 100)}%). Shop ${biz.interior.w}×${biz.interior.h}: about ${fmt(G.customersExpected(biz))} customers a day${cust ? `; yesterday ${cust.came} came and ${cust.served} bought` : ''}.</p>`;
   // Condition: season, tools, shoring and water.
   const sea = G.quarry.seasonOf(s);
@@ -193,15 +230,14 @@ function quarryWork(app, biz) {
     ${q.layer > 0 ? `<div class="row"><span>Floodwater <b>${Math.round(q.water)}</b>${waterPct ? ` <span class="warn">(−${waterPct}% in the ${esc(Qc.layers[q.layer].name.toLowerCase())})</span>` : ''}</span>
       <span class="muted">${G.quarry.pitCount(biz, 'pump', Qc.water.maxPumps)} pump${G.quarry.pitCount(biz, 'pump', Qc.water.maxPumps) === 1 ? '' : 's'}</span></div>${bar(q.water, 'water')}` : '<p class="muted">Water only gathers once you dig below the surface shelf.</p>'}
     <label class="chk"><input type="checkbox" data-act="qCare" ${biz.autoCare ? 'checked' : ''}> Mend tools and shore up automatically when they slip</label>
-    <p class="muted">Deeper layers need more shoring. Logs come from the lumber camp, plank handles from the woodshop. Pumps, sorting tables and stone sheds go in the pit (Enter building).</p>`;
-  return `<h3>${claimed.length ? 'The town pit' : 'The pit'}</h3>${pitInfo}${layers}${dig}${cond}
-    <p>Today's dig${claimed.length ? ', all sites' : ''}: ${fcText}${rest ? ' (rest day: nothing)' : ''}.</p>
-    ${road ? `<p class="muted">On carts from your claims: ${road}.</p>` : ''}
-    <h3>Crew</h3>${crew}
+    ${help('Deeper layers need more shoring. Logs come from the lumber camp, plank handles from the woodshop. Pumps, sorting tables and stone sheds go in the pit (Enter building).')}`;
+  if (part === 'pit') return `${pitInfo}${layers}${dig}${cond}<p>Today's dig here: ${stoneText(G.quarry.forecast(s, biz, null)) || 'nothing'}${rest ? ' (rest day: nothing)' : ''}.</p>`;
+  return `${hireRow(app, biz)}${crew}
     <div class="row wrap"><span>Pay a day</span><span class="btns">${pay}</span></div>
     <label class="chk"><input type="checkbox" data-act="qRest" ${biz.restDay ? 'checked' : ''}> Give a rest day each week (no digging that day, happier crew)</label>
-    <div class="row"><span class="muted">Skill raises output and finds better stone. Low morale slows work, and unhappy miners quit or get poached.</span>
-      <button class="sm" data-act="qAle" ${aleWait > 0 ? 'disabled' : ''}>${aleWait > 0 ? `Ale in ${aleWait}d` : `Ale · ${biz.workers * Qc.aleCost}`}</button></div>`;
+    <div class="row"><span>Ale for the crew lifts morale.</span>
+      <button class="sm" data-act="qAle" ${aleWait > 0 ? 'disabled' : ''}>${aleWait > 0 ? `Ale in ${aleWait}d` : `Ale · ${biz.workers * Qc.aleCost}`}</button></div>
+    ${help('Skill raises output and finds better stone. Low morale slows work, and unhappy miners quit or get poached. Send miners to your claims with the Works at list.')}`;
 }
 
 function stoneText(o) {
@@ -298,7 +334,7 @@ function claimsCard(app) {
     return `<div class="claim ${mine ? 'mine' : ''}"><div class="row"><b>${esc(c.name)}</b><span class="tag ${c.owner == null ? '' : mine ? 'good' : 'bad'}">${claimOwnerText(s, c)}</span></div>${claimBody(app, c, mine)}</div>`;
   }).join('');
   return `<section class="card" id="claims"><h2>Claims outside town</h2>
-    <p class="muted">Rock outcrops on the edge of the map. Buy one to dig more stone than the town pit holds. Farther claims have richer rock but the carts take longer. Claims need shoring and flood when you dig deep, just like the town pit. Other quarries buy them too.</p>${rows}</section>`;
+    ${help('Rock outcrops on the edge of the map. Buy one to dig more stone than the town pit holds. Farther claims have richer rock but the carts take longer. Claims need shoring and flood when you dig deep, just like the town pit. Other quarries buy them too.')}${rows}</section>`;
 }
 
 function offersWaiting(s) {
@@ -342,9 +378,9 @@ function contractsCard(app) {
       <button class="sm" data-act="cDeliver" data-id="${c.id}" ${have && need ? '' : 'disabled'}>Deliver now</button></div>`;
   };
   return `<section class="card" id="jobs"><h2>Stone jobs ${offers.length ? `<span class="badge">${offers.length} new</span>` : ''}</h2>
-    <p>Reputation <b>${rep}</b> · ${esc(tier.name)}. Better reputation brings bigger, better-paying jobs and new clients (the sculptor at 30, the lord's steward at 45).</p>
+    <p>Reputation <b>${rep}</b> · ${esc(tier.name)} · ${active.length} of ${G.QUARRY.maxActive} jobs running</p>
     <div class="bar"><div style="width:${rep}%"></div></div>
-    <p class="muted"><b>Buy orders</b> want one lump of stone by a deadline. <b>Contracts</b> want a set amount every week for 2 or 4 seasons and pay weekly. You can run ${G.QUARRY.maxActive} jobs at once (${active.length} running).</p>
+    ${help(`<b>Buy orders</b> want one lump of stone by a deadline. <b>Contracts</b> want a set amount every week for 2 or 4 seasons and pay weekly. Better reputation brings bigger, better-paying jobs and new clients (the sculptor at 30, the lord's steward at 45).`)}
     ${offers.length ? `<h3>Offers</h3>${offers.map(offerRow).join('')}` : '<p class="muted">No offers right now. New ones arrive every few days.</p>'}
     ${active.length ? `<h3>Running</h3>${active.map(activeRow).join('')}` : ''}
     ${recent.length ? `<p class="muted">${recent.map((c) => `${c.status === 'done' ? 'Done' : 'Failed'}: ${esc(c.client)}`).join(' · ')}</p>` : ''}
@@ -402,8 +438,7 @@ function marketCard(app) {
   }).join('');
   return `<section class="card"><h2>Market</h2>
     <table class="mkt"><tr><th>Good</th><th class="num">Price</th><th class="num">Market</th><th class="num">You</th><th></th></tr>${rows}</table>
-    <p class="muted">The market trades only the lowest grade of a material. Stone (Good) and (Fine) are sold by quarries to customers in their shops, at the price shown; the Market column for them is what the shops hold.</p>
-    <p class="muted">You buy at the price shown and sell for ${Math.round(CONFIG.marketSpread * 100)}% of it (always at least 1 coin less)${biz && G.shopLayout(biz.interior).appeal ? `, plus ${Math.min(G.shopLayout(biz.interior).appeal, CONFIG.maxAppealBonus)}% from your shop's layout appeal` : ''}.</p></section>`;
+    ${help(`The market trades only the lowest grade of a material. Stone (Good) and (Fine) are sold by quarries to customers in their shops, at the price shown; the Market column for them is what the shops hold. You buy at the price shown and sell for ${Math.round(CONFIG.marketSpread * 100)}% of it (always at least 1 coin less)${biz && G.shopLayout(biz.interior).appeal ? `, plus ${Math.min(G.shopLayout(biz.interior).appeal, CONFIG.maxAppealBonus)}% from your shop's layout appeal` : ''}.`)}</section>`;
 }
 
 function noticeCard(app) {
@@ -522,7 +557,7 @@ function expandCard(app, biz) {
     }
   }
   return `<section class="card"><h2>Make it bigger</h2>
-    <p class="muted">${biz.pit ? 'A bigger pit fits more miners (one for every ' + G.QUARRY.pitTilesPerMiner + ' tiles). A bigger building brings more customers.' : shop ? 'A bigger shop brings more customers.' : 'More floor means more room for stations and storage.'} Each extension is an order for the town's builders.</p>
+    ${help(`${biz.pit ? 'A bigger pit fits more miners (one for every ' + G.QUARRY.pitTilesPerMiner + ' tiles). A bigger building brings more customers.' : shop ? 'A bigger shop brings more customers.' : 'More floor means more room for stations and storage.'} Each extension is an order for the town's builders.`)}
     ${tool.expand ? '' : `<button data-act="toolExpand">Edit mode: show where it can grow</button>`}
     ${rows}${pick}</section>`;
 }
@@ -544,7 +579,7 @@ function layoutCard(app, biz, L) {
   if (!tips.length) tips.push(['good', 'Good layout. Shelves near a counter and open floor bring the most customers.']);
   return `<h3>Shop layout ${G.hasShop(biz) ? `<span class="muted">customers ×${(L.mult).toFixed(2)}</span>` : ''}</h3>
     <ul class="tips">${tips.map(([k, t]) => `<li class="${k}">${esc(t)}</li>`).join('')}</ul>
-    <p class="muted">Customers come in at the door (yellow arrow) and walk on open floor. A counter is where they pay; display shelves within ${G.LAYOUT.nearCounter} tiles of one sell much better. Signs only work along the door wall (the far left). Keep about ${Math.round(G.LAYOUT.freeTarget * 100)}% of the floor open.</p>
+    ${help(`Customers come in at the door (yellow arrow) and walk on open floor. A counter is where they pay; display shelves within ${G.LAYOUT.nearCounter} tiles of one sell much better. Signs only work along the door wall (the far left). Keep about ${Math.round(G.LAYOUT.freeTarget * 100)}% of the floor open.`)}
     <div class="row wrap"><button class="sm ${app.layoutView ? 'on' : ''}" data-act="layoutView">${app.layoutView ? 'Hide' : 'Show'} layout</button>${own ? `<button class="sm ${app.tool && app.tool.door ? 'on' : ''}" data-act="toolDoor">Move door</button>` : ''}</div>`;
 }
 
@@ -565,7 +600,7 @@ function interiorPanel(app) {
     const short = s.player.coin - due;
     palette = `<section class="card"><h2>Furnish</h2>
       <p class="${short < 50 ? 'warn' : 'muted'}">You have ${fmt(s.player.coin)} coin and owe ${fmt(due)} in wages in ${dd.daysToWages} day${dd.daysToWages === 1 ? '' : 's'}.${short < 50 ? ' Careful: buying more could leave you unable to pay.' : ''}</p>
-      <p class="muted">${TOUCH ? 'Pick an item, tap the floor to preview it, then tap the same spot again to place it.' : 'Pick an item, then click the floor. Press R to rotate.'} Materials come from your stock first; the rest is bought at market price.</p>
+      ${help(`${TOUCH ? 'Pick an item, tap the floor to preview it, then tap the same spot again to place it.' : 'Pick an item, then click the floor. Press R to rotate.'} Materials come from your stock first; the rest is bought at market price.`)}
       <div class="palette">${order.map((type) => {
         const d = INTERIOR_ITEMS[type];
         const q = G.interiorItemQuote(s, biz.id, type);

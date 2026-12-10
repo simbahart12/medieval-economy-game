@@ -294,6 +294,7 @@ const actions = {
   sell: (d) => result(act('sell', focusBiz().id, d.g, Number(d.q))),
   focus: (d) => { app.focusId = Number(d.id); render(); },
   tab: (d) => { app.tab = d.t; render(); $('#side').scrollTop = 0; },
+  sub: (d) => { app.tab = 'you'; app.sub = d.s; render(); $('#side').scrollTop = 0; },
   enter: (d) => enterBuilding(Number(d.id)),
   exit: () => exitBuilding(),
   deselect: () => { app.selectedBuildingId = null; app.selectedClaimId = null; render(); },
@@ -398,7 +399,10 @@ function render() {
   $('#top').innerHTML = headerHtml(app);
   const side = $('#side');
   const scroll = side.scrollTop;
+  // Keep open "How it works" notes open across redraws (matched by their place in the panel).
+  const openHelp = [...side.querySelectorAll('details.help')].map((d) => d.open);
   side.innerHTML = panelHtml(app);
+  side.querySelectorAll('details.help').forEach((d, i) => { if (openHelp[i]) d.open = true; });
   side.dataset.tab = app.tab;
   side.scrollTop = scroll;
   $('#tabs').innerHTML = tabsHtml(app);
