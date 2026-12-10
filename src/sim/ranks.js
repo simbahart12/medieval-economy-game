@@ -1,9 +1,9 @@
 // Ranks and the lord's royalty. Every business has a rank from 1 to 5 in its profession.
 // Ranks are earned at week end; a player can buy into a profession part way up.
-import { RANKS, TRADES, QUARRY, CONFIG, INTERIOR_ITEMS } from './data.js';
+import { RANKS, TRADES, QUARRY, MASON, CONFIG, INTERIOR_ITEMS } from './data.js';
 import { addCoin, getCoin } from './accounts.js';
 import { sellPrice, buyPrice } from './market.js';
-import { onTheRoad } from './quarry.js';
+import { onTheRoad, levelInfo } from './quarry.js';
 
 export function rankName(biz, rank = biz.rank) {
   const list = RANKS.names[biz.trade] || RANKS.names.other;
@@ -72,6 +72,15 @@ export function rankProgress(state, biz) {
     const tier = QUARRY.repTiers.filter((t) => t.min <= need.rep).at(-1);
     const rep = state.player.reputation || 0;
     items.push({ text: `Reputation ${tier.name}`, have: `${Math.round(rep)}`, ok: rep >= need.rep });
+  }
+  if (biz.trade === 'stoneworker') {
+    const cut = biz.cut || {};
+    if (need.cutGood) items.push({ text: `${need.cutGood} Block (Good) or better cut`, have: `${(cut.goodblock || 0) + (cut.fineblock || 0)}`, ok: (cut.goodblock || 0) + (cut.fineblock || 0) >= need.cutGood });
+    if (need.cutFine) items.push({ text: `${need.cutFine} Block (Fine) cut`, have: `${cut.fineblock || 0}`, ok: (cut.fineblock || 0) >= need.cutFine });
+    if (need.crewLevel) {
+      const best = Math.max(-1, ...(biz.crew || []).map((w) => levelInfo(w).lv));
+      items.push({ text: `A ${MASON.levels[need.crewLevel].name.toLowerCase()} mason or better on the crew`, have: best >= 0 ? MASON.levels[best].name.toLowerCase() : 'nobody', ok: best >= need.crewLevel });
+    }
   }
   if (need.guild) items.push({ text: 'An invitation from the guild (comes at a season end once the rest is met)', have: biz.guildInvited ? 'invited' : 'not yet', ok: !!biz.guildInvited });
   return { next, items, ok: items.every((i) => i.ok) };

@@ -3,7 +3,7 @@
 // The state is plain JSON, which is also the save file format.
 import {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS, LAYOUT,
-  GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, CLAIMS, RANKS, goodName,
+  GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, CLAIMS, RANKS, MASON, goodName,
 } from './data.js';
 import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
@@ -21,9 +21,10 @@ import {
 import * as Q from './quarry.js';
 import * as C from './claims.js';
 import * as R from './ranks.js';
+import * as M from './mason.js';
 import { netWorth } from './ranks.js';
 
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -239,6 +240,11 @@ function ownQuarry(state, bizId) {
   return b && b.quarry ? b : null;
 }
 const noQuarry = { ok: false, reason: 'Not your quarry' };
+// Pay, rest days, ale and training work for any business with a named crew (quarry or mason yard).
+function ownCrew(state, bizId) {
+  const b = ownBiz(state, bizId);
+  return b && b.crew ? b : null;
+}
 
 export function quarryDig(state, bizId, siteId = null) {
   const b = ownQuarry(state, bizId);
@@ -273,11 +279,11 @@ export function claimPit(state, bizId, claimId) {
   return b ? C.openPit(state, b, claimId) : noQuarry;
 }
 export function quarryPay(state, bizId, level) {
-  const b = ownQuarry(state, bizId);
+  const b = ownCrew(state, bizId);
   return b ? Q.setPay(b, level) : noQuarry;
 }
 export function quarryRestDay(state, bizId, on) {
-  const b = ownQuarry(state, bizId);
+  const b = ownCrew(state, bizId);
   if (!b) return noQuarry;
   b.restDay = !!on;
   return { ok: true };
@@ -301,11 +307,11 @@ export function quarryAutoCare(state, bizId, on) {
   return { ok: true };
 }
 export function quarryAle(state, bizId) {
-  const b = ownQuarry(state, bizId);
+  const b = ownCrew(state, bizId);
   return b ? Q.standAle(state, b) : noQuarry;
 }
 export function quarryTrain(state, bizId, workerId) {
-  const b = ownQuarry(state, bizId);
+  const b = ownCrew(state, bizId);
   return b ? Q.trainWorker(state, b, workerId) : noQuarry;
 }
 export function contractAccept(state, id) {
@@ -524,6 +530,7 @@ export function loadFromJson(json) {
   if (s && s.version === 7) migrateV7(s);
   if (s && s.version === 8) migrateV8(s);
   if (s && s.version === 9) migrateV9(s);
+  if (s && s.version === 10) migrateV10(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -654,6 +661,21 @@ function migrateV9(s) {
   s.version = 10;
 }
 
+// Version 10 masons had no crew and made one kind of block.
+function migrateV10(s) {
+  for (const g of ['goodblock', 'fineblock', 'rubble']) {
+    if (s.market.goods[g]) continue;
+    const d = GOODS[g];
+    s.market.goods[g] = { stock: d.target, price: d.base, exact: d.base, prevPrice: d.base, history: [d.base], sold: 0, bought: 0, used: 0, imported: 0, exported: 0 };
+  }
+  for (const b of s.businesses) {
+    if (b.trade !== 'stoneworker') continue;
+    if (b.plan.block2) { b.plan.goodblock = Math.ceil(b.plan.block2 / 2); delete b.plan.block2; }
+    if (!b.crew) M.initMason(s, b);
+  }
+  s.version = 11;
+}
+
 // Move the shop door along the far left wall.
 export function moveDoor(state, bizId, y) {
   const b = ownBiz(state, bizId);
@@ -671,11 +693,12 @@ export {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, orderPayment,
   housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
   canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
-  sellPrice, buyPrice, QUARRY, goodName, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS,
+  sellPrice, buyPrice, QUARRY, MASON, goodName, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS,
   orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount, shopLayout, doorCell, LAYOUT, CLAIMS, RANKS,
 };
 export { netWorth };
 export const ranks = { name: R.rankName, progress: R.rankProgress, buyQuote: R.buyQuote, royalty: R.weeklyRoyalty, topOthers: R.topRankOthers, worth: R.rankWorth };
+export const mason = { capacity: M.masonCapacity, odds: M.yardOdds, labor: M.masonLabor, isMason: M.isMason };
 export const claims = { canBuy: C.canBuyClaim, at: C.claimAt, get: C.getClaim, pitCost: C.pitCost, stoneLeft: C.stoneLeft };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,

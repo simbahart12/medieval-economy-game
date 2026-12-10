@@ -57,6 +57,15 @@ export function panelHtml(app) {
     else if (sub === 'pit') parts.push(tab(`<section class="card"><h2>The town pit</h2>${quarryWork(app, focus, 'pit')}</section>`, 'you'));
     else if (sub === 'claims') parts.push(tab(claimsCard(app), 'you'));
     else parts.push(tab(contractsCard(app), 'you'));
+  } else if (focus && focus.crew && G.mason.isMason(focus)) {
+    const sub = MASON_SUBS.some(([k]) => k === app.sub) ? app.sub : 'overview';
+    parts.push(tab(`<section class="subtabs">${MASON_SUBS.map(([k, label]) => `<button class="${sub === k ? 'on' : ''}" data-act="sub" data-s="${k}">${label}</button>`).join('')}</section>`, 'you'));
+    if (sub === 'crew') parts.push(tab(`<section class="card"><h2>Crew</h2>${crewHtml(app, focus)}</section>`, 'you'));
+    else if (sub === 'cutting') parts.push(tab(`<section class="card"><h2>Cutting</h2>${masonPlan(app, focus)}</section>`, 'you'));
+    else {
+      parts.push(tab(businessCard(app), 'you'));
+      parts.push(tab(ledgerCard(app), 'you'));
+    }
   } else {
     parts.push(tab(businessCard(app), 'you'));
     parts.push(tab(ledgerCard(app), 'you'));
@@ -70,6 +79,7 @@ export function panelHtml(app) {
   return parts.join('');
 }
 
+const MASON_SUBS = [['overview', 'Overview'], ['crew', 'Crew'], ['cutting', 'Cutting']];
 const QUARRY_SUBS = [['overview', 'Overview'], ['crew', 'Crew'], ['pit', 'Pit'], ['claims', 'Claims'], ['jobs', 'Jobs']];
 
 function focusBiz(app) {
@@ -124,6 +134,12 @@ function businessCard(app) {
   let work = '';
   if (t.quarry && biz.quarry) {
     work = quarryWork(app, biz, 'overview');
+  } else if (biz.crew && G.mason.isMason(biz)) {
+    const plan = t.recipes.filter((r) => biz.plan[r]).map((r) => `${biz.plan[r]} ${goodName(Object.keys(RECIPES[r].outputs)[0])}`).join(', ') || 'nothing';
+    const cust = biz.lastReport.customers;
+    work = `<div class="row"><span>Masons <b>${biz.workers}</b> of ${G.workerSlots(biz)}</span><button class="sm" data-act="sub" data-s="crew">Crew</button></div>
+      <div class="row"><span>Cutting a day: ${esc(plan)} <span class="muted">(work ${G.planLabor(biz)} of ${G.laborCapacity(biz)})</span></span><button class="sm" data-act="sub" data-s="cutting">Cutting</button></div>
+      <p class="muted">Shop: about ${fmt(G.customersExpected(biz))} customers a day for better blocks${cust ? `; yesterday ${cust.came} came and ${cust.served} bought` : ''}.</p>`;
   } else if (t.kind === 'extract') {
     const [g, per] = Object.entries(t.yieldPerWorker)[0];
     work = `<p>Each worker digs ${per} ${goodName(g)} a day. Today: about ${per * biz.workers}.</p>`;
@@ -245,6 +261,50 @@ function quarryWork(app, biz, part = 'all') {
     <div class="row"><span>Ale for the crew lifts morale.</span>
       <button class="sm" data-act="qAle" ${aleWait > 0 ? 'disabled' : ''}>${aleWait > 0 ? `Ale in ${aleWait}d` : `Ale · ${biz.workers * Qc.aleCost}`}</button></div>
     ${help('Skill raises output and finds better stone. Low morale slows work, and unhappy miners quit or get poached. Send miners to your claims with the Works at list.')}`;
+}
+
+// The named crew of a mason yard: skill, morale, training, pay, rest and ale.
+function crewHtml(app, biz) {
+  const s = app.state;
+  const Qc = G.QUARRY;
+  const rows = biz.crew.map((w) => {
+    const lv = G.quarry.levelInfo(w);
+    const m = Math.round(w.morale);
+    const mood = m >= 60 ? 'good' : m >= 40 ? '' : 'bad';
+    return `<div class="crew"><div><b>${esc(w.name)}</b> <span class="tag">${esc(lv.name)}</span>
+      <div class="muted">${lv.toNext != null ? `${Math.ceil(lv.toNext)} days to next level` : 'Top level'} · <span class="${mood}">${esc(G.quarry.moraleWord(m))} (${m})</span> · ${Math.round(lv.crack * 100)}% cracks</div></div>
+      <div class="btns"><button class="sm" data-act="qTrain" data-w="${w.id}" ${lv.toNext == null ? 'disabled' : ''}>Train ${Qc.trainCost}</button><button class="sm" data-act="fire" data-w="${w.id}">Let go</button></div></div>`;
+  }).join('') || '<p class="muted">No masons. Hire someone.</p>';
+  const pay = Object.entries(Qc.pay).map(([k, p]) => `<button class="sm ${biz.pay === k ? 'on' : ''}" data-act="qPay" data-p="${k}">${p.name} ${p.wage}</button>`).join('');
+  const aleWait = Qc.aleEveryDays - (s.day - biz.lastAle);
+  return `${hireRow(app, biz)}${rows}
+    <div class="row wrap"><span>Pay a day</span><span class="btns">${pay}</span></div>
+    <label class="chk"><input type="checkbox" data-act="qRest" ${biz.restDay ? 'checked' : ''}> Give a rest day each week (no cutting that day, happier crew)</label>
+    <div class="row"><span>Ale for the crew lifts morale.</span>
+      <button class="sm" data-act="qAle" ${aleWait > 0 ? 'disabled' : ''}>${aleWait > 0 ? `Ale in ${aleWait}d` : `Ale · ${biz.workers * Qc.aleCost}`}</button></div>
+    ${help('Masons get faster and crack fewer stones as they gain experience. Skilled hands rarely spoil a Good or Fine cut, and a master sometimes turns Good stone into a Fine block. Low morale slows work, and unhappy masons quit or get poached.')}`;
+}
+
+// The mason's daily plan, with the odds the best mason on the crew gets on each cut.
+function masonPlan(app, biz) {
+  const t = TRADES[biz.trade];
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const rows = t.recipes.map((r) => {
+    const rec = RECIPES[r];
+    const o = G.mason.odds(biz, r);
+    const odds = [`${pct(o.crack)} crack`];
+    if (o.down) odds.push(`${pct(o.down)} a grade lower`);
+    if (o.up) odds.push(`${pct(o.up)} Fine`);
+    return `<tr><td>${esc(rec.name)}<div class="muted">${goodsList(rec.inputs)} · ${rec.labor} work · ${G.MASON.rubble[r]} rubble · ${odds.join(', ')}</div></td>
+      <td class="num"><button class="sm" data-act="plan" data-r="${r}" data-d="-1">−</button> <b>${biz.plan[r] || 0}</b> <button class="sm" data-act="plan" data-r="${r}" data-d="1">+</button></td></tr>`;
+  }).join('');
+  const rep = biz.lastReport;
+  const made = goodsList(rep.made);
+  return `<p>Work <b>${G.planLabor(biz)}</b> of ${G.laborCapacity(biz)} a day${G.quarry.isRestDay(app.state, biz) ? ' (rest day today)' : ''}.</p>
+    <table class="plan">${rows}</table>
+    <p><b>Yesterday:</b> ${made ? `made ${made}` : 'made nothing'}.</p>
+    <p class="muted">Block (Rough) sells at the market. Block (Good) and Block (Fine) sell to customers at your shop. Rubble sells at the market.</p>
+    ${help('The stone sets the grade: Stone (Good) makes Block (Good), Stone (Fine) makes Block (Fine). Finer cuts take longer and crack more often. A cracked cut turns all its stone to rubble. The finest stone goes to your most skilled mason first.')}`;
 }
 
 function stoneText(o) {

@@ -1,6 +1,6 @@
 // The quarry: pit layers, stone grades, the mining crew, and stone contracts.
 // Pure rules on the state object, like the rest of src/sim.
-import { QUARRY, GOODS, CONFIG, CLAIMS, NPC_NAMES, goodName } from './data.js';
+import { QUARRY, MASON, GOODS, CONFIG, CLAIMS, NPC_NAMES, goodName } from './data.js';
 import { rngNext, rngInt, round1, clamp } from './rng.js';
 import { addCoin, getCoin, freeSpace } from './accounts.js';
 import { winchCount, pitCount, pitSlots } from './interior.js';
@@ -27,19 +27,31 @@ export function initQuarry(state, biz) {
   for (let i = 0; i < biz.workers; i++) biz.crew.push(newMiner(state, i === 0 ? QUARRY.levels[1].xp : 0));
 }
 
-export function newMiner(state, xp = null) {
-  if (xp == null) xp = rngNext(state) < QUARRY.experiencedHireChance ? QUARRY.levels[1].xp + rngInt(state, 15) : 0;
+// kind: 'miner' or 'mason'. Each kind has its own skill levels and names; pay and morale work the same.
+export function newMiner(state, xp = null, kind = 'miner') {
+  const levels = kind === 'mason' ? MASON.levels : QUARRY.levels;
+  if (xp == null) xp = rngNext(state) < QUARRY.experiencedHireChance ? levels[1].xp + rngInt(state, 15) : 0;
   const used = new Set(state.businesses.flatMap((b) => (b.crew || []).map((c) => c.name)));
-  const pool = QUARRY.minerNames.filter((n) => !used.has(n));
+  const pool = (kind === 'mason' ? MASON.masonNames : QUARRY.minerNames).filter((n) => !used.has(n));
   const name = pool.length ? pool[rngInt(state, pool.length)] : `${NPC_NAMES[rngInt(state, NPC_NAMES.length)]} ${state.nextId}`;
-  return { id: state.nextId++, name, xp, morale: QUARRY.startMorale, job: 'quarry', trainedDay: -99 };
+  const w = { id: state.nextId++, name, xp, morale: QUARRY.startMorale, job: 'quarry', trainedDay: -99 };
+  if (kind === 'mason') { w.kind = 'mason'; w.job = 'cut'; }
+  return w;
+}
+
+export function crewKind(biz) {
+  return biz.quarry ? 'miner' : 'mason';
+}
+
+export function levelsOf(worker) {
+  return worker && worker.kind === 'mason' ? MASON.levels : QUARRY.levels;
 }
 
 // Keep the crew list in step with the worker count (hiring, firing, NPC staffing).
 export function addWorker(state, biz) {
   biz.workers++;
   if (!biz.crew) return;
-  const w = newMiner(state);
+  const w = newMiner(state, null, crewKind(biz));
   // New hands go where there is room: the town pit first, then the claims.
   const site = biz.pit ? sitesOf(state, biz).find((x) => crewAt(biz, x.id) < siteCap(state, biz, x.id)) : null;
   if (site && site.id != null) w.site = site.id;
@@ -136,16 +148,17 @@ export function removeWorker(biz, workerId = null) {
 
 // ---------- Crew ----------
 
-export function levelOf(xp) {
+export function levelOf(xp, levels = QUARRY.levels) {
   let lv = 0;
-  QUARRY.levels.forEach((l, i) => { if (xp >= l.xp) lv = i; });
+  levels.forEach((l, i) => { if (xp >= l.xp) lv = i; });
   return lv;
 }
 
 export function levelInfo(worker) {
-  const lv = levelOf(worker.xp);
-  const next = QUARRY.levels[lv + 1];
-  return { lv, ...QUARRY.levels[lv], toNext: next ? next.xp - worker.xp : null };
+  const levels = levelsOf(worker);
+  const lv = levelOf(worker.xp, levels);
+  const next = levels[lv + 1];
+  return { lv, ...levels[lv], toNext: next ? next.xp - worker.xp : null };
 }
 
 export function moraleMult(m) {
@@ -487,17 +500,17 @@ export function autoUpkeep(state, biz) {
   for (const { id, site } of sitesOf(state, biz)) if (site.supports < 70) shorePit(state, biz, id);
 }
 
-function crewLeaves(state, biz) {
+export function crewLeaves(state, biz) {
   const weekEnd = state.day % CONFIG.daysPerWeek === 0;
   for (const w of [...biz.crew]) {
     let why = null;
     if (w.morale < QUARRY.quitBelow && rngNext(state) < QUARRY.quitChance) why = 'quit, fed up with the work';
-    else if (weekEnd && levelOf(w.xp) >= 2 && w.morale < QUARRY.poachBelow && rngNext(state) < QUARRY.poachChance) {
-      why = 'was lured away by a quarry in the next valley';
+    else if (weekEnd && levelInfo(w).lv >= 2 && w.morale < QUARRY.poachBelow && rngNext(state) < QUARRY.poachChance) {
+      why = `was lured away by a ${w.kind === 'mason' ? 'mason yard' : 'quarry'} in the next valley`;
     }
     if (why) {
       removeWorker(biz, w.id);
-      if (biz.owner === 'player') addLog(state, `${w.name} (${QUARRY.levels[levelOf(w.xp)].name.toLowerCase()}) ${why}.`, 'bad');
+      if (biz.owner === 'player') addLog(state, `${w.name} (${levelInfo(w).name.toLowerCase()}) ${why}.`, 'bad');
     }
   }
 }
@@ -564,7 +577,7 @@ export function standAle(state, biz) {
 export function trainWorker(state, biz, workerId) {
   const w = biz.crew.find((c) => c.id === workerId);
   if (!w) return { ok: false, reason: 'No such worker' };
-  if (levelOf(w.xp) >= QUARRY.levels.length - 1) return { ok: false, reason: `${w.name} is already a master` };
+  if (levelInfo(w).toNext == null) return { ok: false, reason: `${w.name} is already a master` };
   const wait = CONFIG.daysPerWeek - (state.day - w.trainedDay);
   if (wait > 0) return { ok: false, reason: `${w.name} trained recently. Again in ${wait} day${wait === 1 ? '' : 's'}.` };
   if (getCoin(state, biz) < QUARRY.trainCost) return { ok: false, reason: `Training costs ${QUARRY.trainCost} coin` };

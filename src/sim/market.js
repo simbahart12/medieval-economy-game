@@ -1,5 +1,5 @@
 // One shared town market. Prices float with stock: low stock, high price.
-import { GOODS, GOOD_ORDER, CONFIG, goodName } from './data.js';
+import { GOODS, GOOD_ORDER, CONFIG, TRADES, goodName } from './data.js';
 import { clamp } from './rng.js';
 import { appealBonus } from './interior.js';
 import { addCoin, freeSpace, getCoin } from './accounts.js';
@@ -32,7 +32,7 @@ export function sellPrice(state, good, biz) {
 function shopSellers(state, good, buyer) {
   const out = [];
   for (const b of state.businesses) {
-    if (b === buyer || !b.pit) continue;
+    if (b === buyer || !TRADES[b.trade].outputs.includes(good)) continue;
     let spare = b.stock[good] || 0;
     if (b.owner === 'player' && state.contracts) {
       for (const c of state.contracts) if (c.status === 'active' && c.good === good) spare -= c.kind === 'contract' ? Math.max(0, c.perWeek - c.weekDelivered) : c.qty - c.delivered;

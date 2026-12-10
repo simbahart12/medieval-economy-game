@@ -10,7 +10,12 @@ export const GOODS = {
   goodstone: { name: 'Stone (Good)', short: 'Stone (Good)', resource: 'Stone', quality: 'Good', base: 7, target: 20, shopOnly: true },
   finestone: { name: 'Stone (Fine)', short: 'Stone (Fine)', resource: 'Stone', quality: 'Fine', base: 18, target: 8, shopOnly: true },
   log: { name: 'Logs', short: 'Logs', base: 4, target: 60 },
-  block: { name: 'Cut stone blocks', short: 'Blocks', base: 10, target: 40 },
+  block: { name: 'Block (Rough)', short: 'Block (Rough)', resource: 'Block', quality: 'Rough', base: 10, target: 40 },
+  // Better blocks are cut from better stone; like better stone, they sell at the mason's shop.
+  goodblock: { name: 'Block (Good)', short: 'Block (Good)', resource: 'Block', quality: 'Good', base: 24, target: 15, shopOnly: true },
+  fineblock: { name: 'Block (Fine)', short: 'Block (Fine)', resource: 'Block', quality: 'Fine', base: 55, target: 6, shopOnly: true },
+  // Offcuts and cracked stone. Not graded: better stone just leaves more of it.
+  rubble: { name: 'Rubble', short: 'Rubble', base: 2, target: 80 },
   plank: { name: 'Planks', short: 'Planks', base: 5, target: 80 },
   beam: { name: 'Beams', short: 'Beams', base: 12, target: 30 },
   door: { name: 'Doors and shutters', short: 'Doors', base: 25, target: 10 },
@@ -19,12 +24,15 @@ export const GOODS = {
 export function goodName(id) {
   return GOODS[id].quality ? GOODS[id].short : GOODS[id].short.toLowerCase();
 }
-export const GOOD_ORDER = ['stone', 'goodstone', 'finestone', 'log', 'block', 'plank', 'beam', 'door'];
+export const GOOD_ORDER = ['stone', 'goodstone', 'finestone', 'log', 'block', 'goodblock', 'fineblock', 'rubble', 'plank', 'beam', 'door'];
 
 // labor = worker-labor points one batch takes.
 export const RECIPES = {
-  block: { name: 'Cut stone block', inputs: { stone: 2 }, outputs: { block: 1 }, labor: 1 },
-  block2: { name: 'Block from Stone (Good)', inputs: { goodstone: 1 }, outputs: { block: 1 }, labor: 1 },
+  // Mason cuts: the stone's grade sets the block's grade. Skill decides how many crack
+  // and whether a Good or Fine cut comes out a grade off (see MASON).
+  block: { name: 'Cut Block (Rough)', inputs: { stone: 2 }, outputs: { block: 1 }, labor: 1 },
+  goodblock: { name: 'Cut Block (Good)', inputs: { goodstone: 2 }, outputs: { goodblock: 1 }, labor: 2 },
+  fineblock: { name: 'Cut Block (Fine)', inputs: { finestone: 2 }, outputs: { fineblock: 1 }, labor: 3 },
   plank: { name: 'Planks (2)', inputs: { log: 1 }, outputs: { plank: 2 }, labor: 2 },
   beam: { name: 'Beam', inputs: { log: 2 }, outputs: { beam: 1 }, labor: 2 },
   door: { name: 'Door or shutter', inputs: { plank: 4 }, outputs: { door: 1 }, labor: 2 },
@@ -44,9 +52,9 @@ export const TRADES = {
     blurb: 'Fell trees and sell logs to the woodworkers.',
   },
   stoneworker: {
-    name: 'Stoneworker', site: 'Mason yard', kind: 'craft', recipes: ['block', 'block2'], laborPerWorker: 2,
-    outputs: ['block'], startWorkers: 2, defaultPlan: { block: 4 }, baseStorage: 30, stationName: "Mason's bench",
-    blurb: 'Buy raw stone and cut it into blocks for the builders.',
+    name: 'Stoneworker', site: 'Mason yard', kind: 'craft', recipes: ['block', 'goodblock', 'fineblock'], laborPerWorker: 2,
+    outputs: ['block', 'goodblock', 'fineblock', 'rubble'], startWorkers: 2, defaultPlan: { block: 4 }, baseStorage: 30, stationName: "Mason's bench",
+    blurb: 'Buy stone and cut it into blocks. Better stone and better masons make better blocks; offcuts become rubble.',
   },
   woodworker: {
     name: 'Woodworker', site: 'Woodshop', kind: 'craft', recipes: ['plank', 'beam', 'door'], laborPerWorker: 4,
@@ -112,7 +120,8 @@ export const EXPANSION = {
 export const CUSTOMERS = {
   perFloorTile: 0.08, // customers a day for each tile of shop floor
   buys: [1, 3], // units each customer wants
-  wants: { goodstone: 0.7, finestone: 0.3 }, // what they come for
+  wants: { goodstone: 0.7, finestone: 0.3 }, // what they come for (quarry shops)
+  wantsBy: { stoneworker: { goodblock: 0.7, fineblock: 0.3 } }, // other shops
 };
 
 // How a shop's layout draws customers. Customers come in at the door and need
@@ -156,7 +165,7 @@ export const CONFIG = {
   townhouseMinPop: 30,
   townhouseChance: 0.35,
   popGrowthChance: 0.5, // chance per day a settler arrives when homes are free
-  townUsePer10Pop: { stone: 1, log: 1, block: 1, plank: 1 }, // daily household use (shop customers buy the better stone)
+  townUsePer10Pop: { stone: 1, log: 1, block: 1, plank: 1, rubble: 2 }, // daily household use (shop customers buy the better stone)
   marketSpread: 0.9, // sellers get this share of the market price
   priceElasticity: 0.6,
   priceMin: 0.4,
@@ -267,14 +276,16 @@ export const QUARRY = {
 export const RANKS = {
   names: {
     miner: ['Pit owner', 'Quarry master', 'Mine owner', 'Mining company', 'Guild-ranked company'],
+    stoneworker: ['Rough-hewer', 'Banker mason', 'Freemason', 'Master mason', 'Master of works'],
     other: ['Small business', 'Established', 'Master', 'Company', 'Guild-ranked'],
   },
   // What it takes to earn each rank (index = rank - 1). Claims and reputation only count for quarries.
   needs: [
     null,
     { worth: 1000, days: 30 },
-    { worth: 3000, claimSeason: true, rep: 20 },
-    { worth: 8000, claims: 3, rep: 40 },
+    // Quarries: claims and reputation. Masons: blocks cut and the best mason on the crew.
+    { worth: 3000, claimSeason: true, rep: 20, cutGood: 60, crewLevel: 2 },
+    { worth: 8000, claims: 3, rep: 40, cutFine: 25, crewLevel: 3 },
     { worth: 20000, rep: 70, guild: true },
   ],
   buyPrice: { 2: 1500, 3: 4000 },
@@ -320,3 +331,18 @@ export const NPC_NAMES = [
   'Aldric', 'Berta', 'Cedric', 'Dunstan', 'Edith', 'Godwin', 'Hilda', 'Ivo', 'Joan', 'Leofric',
   'Matilda', 'Osric', 'Rowena', 'Sigrid', 'Tobin', 'Wulfric', 'Agnes', 'Bram', 'Elske', 'Harald',
 ];
+
+// The mason yard. All numbers are first guesses for tuning.
+export const MASON = {
+  // xp = days worked. speed = work multiplier. crack = chance a cut cracks into rubble.
+  // botch = chance a Good or Fine cut comes out a grade lower. eye = chance a Good cut comes out Fine.
+  levels: [
+    { name: 'Novice', xp: 0, speed: 1, crack: 0.12, botch: 0.25, eye: 0 },
+    { name: 'Journeyman', xp: 20, speed: 1.15, crack: 0.07, botch: 0.1, eye: 0.03 },
+    { name: 'Skilled', xp: 60, speed: 1.3, crack: 0.04, botch: 0.03, eye: 0.06 },
+    { name: 'Master', xp: 140, speed: 1.5, crack: 0.015, botch: 0, eye: 0.12 },
+  ],
+  crackGrade: { block: 1, goodblock: 1.3, fineblock: 1.6 }, // finer work cracks more often
+  rubble: { block: 1, goodblock: 2, fineblock: 3 }, // offcuts per good cut; a crack turns all the stone to this much rubble each
+  masonNames: ['Aldo', 'Bertha', 'Cuthbert', 'Edda', 'Fulk', 'Gisla', 'Hamo', 'Isolde', 'Jory', 'Kendra', 'Lambert', 'Maud', 'Osric', 'Petra', 'Rolf', 'Sibyl'],
+};

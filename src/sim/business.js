@@ -5,6 +5,7 @@ import { rngNext, rngInt } from './rng.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool } from './accounts.js';
 import { marketBuy, marketSell, buyPrice, sellPrice } from './market.js';
 import { initQuarry, runQuarry, addWorker, removeWorker, npcQuarry, contractReserve, season } from './quarry.js';
+import { initMason, runMason, masonCapacity, isMason } from './mason.js';
 
 export function newId(state) {
   return state.nextId++;
@@ -44,6 +45,7 @@ export function createBusiness(state, { trade, owner, building, workers }) {
   building.businessId = biz.id;
   state.businesses.push(biz);
   if (t.quarry) initQuarry(state, biz);
+  if (isMason(biz)) initMason(state, biz);
   return biz;
 }
 
@@ -52,6 +54,7 @@ export function defaultPlan(trade) {
 }
 
 export function laborCapacity(biz) {
+  if (biz.crew && isMason(biz)) return masonCapacity(biz);
   return biz.workers * (TRADES[biz.trade].laborPerWorker || 0);
 }
 
@@ -109,6 +112,8 @@ export function runProduction(state, biz) {
         note(rep, true, g, n);
       }
     }
+  } else if (t.kind === 'craft' && biz.crew && isMason(biz)) {
+    runMason(state, biz, note);
   } else if (t.kind === 'craft') {
     let labor = laborCapacity(biz);
     for (const r of t.recipes) {
@@ -161,7 +166,7 @@ export function serveCustomers(state, biz) {
   const hold = biz.owner === 'player' && TRADES[biz.trade].quarry ? contractReserve(state) : {};
   const e = customersExpected(biz, state);
   const came = Math.floor(e) + (rngNext(state) < e - Math.floor(e) ? 1 : 0);
-  const wants = Object.entries(CUSTOMERS.wants);
+  const wants = Object.entries((CUSTOMERS.wantsBy || {})[biz.trade] || CUSTOMERS.wants);
   let served = 0;
   for (let i = 0; i < came; i++) {
     let r = rngNext(state);

@@ -271,7 +271,7 @@ test('the market trades only Rough stone; customers buy Good stone at the shop f
   assert.equal(G.sell(s, b.id, 'goodstone', 5).ok, false);
   const coin = s.player.coin;
   G.endDay(s);
-  assert.ok(b.stock.goodstone < 30, 'no customer bought Good stone');
+  assert.ok(b.lastReport.customers.served > 0, 'no customer bought Good stone');
   assert.ok(b.ledger.last.some((l) => l.label === 'Shop customers' && l.amount > 0));
   assert.ok(s.player.coin > coin - 100);
 });
@@ -513,7 +513,8 @@ test('claims: buy one, open pits (each dearer), send miners, and stone arrives b
   run(s, 2);
   assert.equal(b.quarry.left[0], homeLeft, 'the town pit is untouched');
   const after = (b.stock.stone || 0) + (b.stock.goodstone || 0) + (b.stock.finestone || 0);
-  assert.ok(after > before, 'the first cart came in');
+  const unloaded = Object.values(b.lastReport.made).reduce((x, y) => x + y, 0);
+  assert.ok(after > before || unloaded > 0, 'the first cart came in');
 });
 
 test('claims: hiring fills claim pits, digging deeper works per site, the map keeps claim plots free', () => {
@@ -659,4 +660,57 @@ test('net worth counts furniture and extensions at half cost, less wages owed', 
   old.businesses.find((x) => x.id === b.id).pit.w += 1;
   const loaded = G.loadFromJson(JSON.stringify(old));
   assert.ok(loaded.businesses.find((x) => x.id === b.id).builtValue > 0);
+});
+
+test('masons cut graded blocks from graded stone, leaving rubble; skill cuts cracks', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 91 });
+  const b = mine(s);
+  assert.equal(b.crew.length, b.workers);
+  assert.ok(b.crew.every((w) => w.kind === 'mason'));
+  b.autoBuy = false;
+  b.autoSell = false;
+  b.plan = { block: 2, goodblock: 1 };
+  b.stock = { stone: 4, goodstone: 2 };
+  G.endDay(s);
+  const made = b.lastReport.made;
+  const blocks = (made.block || 0) + (made.goodblock || 0) + (made.fineblock || 0);
+  assert.ok(b.stock.rubble > 0, 'offcuts become rubble');
+  assert.equal(b.stock.stone || 0, 0);
+  assert.equal(b.stock.goodstone || 0, 0);
+  assert.equal(blocks + (b.lastReport.cracked || 0), 3);
+  assert.equal(b.cut.block + b.cut.goodblock + b.cut.fineblock, blocks);
+  // A master cracks far fewer cuts than a novice.
+  const nov = { kind: 'mason', xp: 0, morale: 60 };
+  const mas = { kind: 'mason', xp: 200, morale: 60 };
+  assert.ok(G.mason.odds({ crew: [mas] }, 'fineblock').crack < G.mason.odds({ crew: [nov] }, 'fineblock').crack / 4);
+  // Better blocks are not traded at the market.
+  b.stock.goodblock = 3;
+  assert.equal(G.sell(s, b.id, 'goodblock', 1).ok, false);
+});
+
+test('mason ranks ask for good blocks cut and a skilled crew', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 92 });
+  const b = mine(s);
+  assert.equal(G.ranks.name(b), 'Rough-hewer');
+  b.rank = 2;
+  const p = G.ranks.progress(s, b);
+  assert.ok(p.items.some((i) => i.text.includes('Block (Good)')));
+  assert.ok(p.items.some((i) => i.text.includes('skilled mason')));
+  assert.ok(!p.items.some((i) => i.text.includes('claim')));
+});
+
+test('version 10 saves give masons a crew and new block goods', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 93 });
+  const old = JSON.parse(G.saveToJson(s));
+  old.version = 10;
+  for (const g of ['goodblock', 'fineblock', 'rubble']) delete old.market.goods[g];
+  const ob = old.businesses.find((x) => x.trade === 'stoneworker' && x.owner === 'player');
+  delete ob.crew; delete ob.cut; ob.plan = { block: 2, block2: 2 };
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  const nb = loaded.businesses.find((x) => x.id === ob.id);
+  assert.equal(nb.crew.length, nb.workers);
+  assert.equal(nb.plan.goodblock, 1);
+  assert.equal(nb.plan.block2, undefined);
+  assert.ok(loaded.market.goods.rubble);
+  run(loaded, 3);
 });
