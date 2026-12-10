@@ -1,7 +1,7 @@
 // Mining claims: rock outcrops outside town. Any quarry can buy one, open more
 // pits in it (each dearer than the last), and cart the stone home.
 // The digging itself runs in quarry.js, which treats each claim as a dig site.
-import { QUARRY, CLAIMS, TRADES } from './data.js';
+import { QUARRY, CLAIMS, TRADES, RANKS } from './data.js';
 import { rngNext, rngInt } from './rng.js';
 import { addCoin, getCoin } from './accounts.js';
 
@@ -40,6 +40,7 @@ export function buyClaim(state, biz, id) {
   const c = getClaim(state, id);
   if (!c) return { ok: false, reason: 'No such claim' };
   if (c.owner != null) return { ok: false, reason: c.owner === biz.id ? 'You already own it' : `${c.ownerName} owns it` };
+  if ((biz.rank || 1) < RANKS.claimRank) return { ok: false, reason: `Buying claims needs rank ${RANKS.claimRank}` };
   if (getCoin(state, biz) < c.price) return { ok: false, reason: `Needs ${c.price} coin` };
   addCoin(state, biz, -c.price, `Claim: ${c.name}`);
   c.owner = biz.id;
@@ -73,7 +74,7 @@ export function claimsWeekly(state, addLog) {
       }
     }
     const free = claims.filter((c) => c.owner == null).sort((a, c) => a.price - c.price);
-    if (free.length && getCoin(state, b) > free[0].price + CLAIMS.npcCoinBuffer && rngNext(state) < CLAIMS.npcBuyChance) {
+    if (free.length && (b.rank || 1) >= RANKS.claimRank && getCoin(state, b) > free[0].price + CLAIMS.npcCoinBuffer && rngNext(state) < CLAIMS.npcBuyChance) {
       const c = free[0];
       addCoin(state, b, -c.price, `Claim: ${c.name}`);
       Object.assign(c, { owner: b.id, ownerName: b.name, pits: 1 });
@@ -97,6 +98,6 @@ export function claimsSeasonly(state, addLog) {
     // Outsiders worked it for a while: some of the top stone is gone.
     c.left[c.face] = Math.round(c.left[c.face] * 0.7);
     addLog(state, `${c.ownerName} gave up the ${c.name} claim. It is for sale again.`, 'good');
-    Object.assign(c, { owner: null, ownerName: null, pits: 0, supports: 100, water: 0, pumps: 0 });
+    Object.assign(c, { owner: null, ownerName: null, pits: 0, supports: 100, water: 0, pumps: 0, worked: 0 });
   }
 }

@@ -231,3 +231,9 @@ select.qual { margin-left: 4px; padding: 2px 4px; }
 .crew:has(.where) { flex-wrap: wrap; }
 .crew .where { flex-basis: 100%; font-size: 0.9em; }
 .crew select { max-width: 100%; margin-left: 4px; font: inherit; font-size: 0.85em; background: inherit; color: inherit; border: 1px solid rgba(127,127,127,0.5); border-radius: 4px; padding: 2px 4px; }
+.rank { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.rank .pips { display: inline-flex; gap: 4px; }
+.rank .pip { width: 12px; height: 12px; border-radius: 50%; border: 1px solid #f2c230; display: inline-block; }
+.rank .pip.on { background: #f2c230; }
+.rank .needs { list-style: none; padding: 0; margin: 4px 0; font-size: 0.92em; }
+.rank .needs li.ok { color: var(--good); }

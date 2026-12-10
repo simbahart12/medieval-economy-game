@@ -276,6 +276,7 @@ const actions = {
   fire: (d) => result(act('fire', focusBiz().id, d.w ? Number(d.w) : null)),
   qFace: (d) => result(act('quarryFace', focusBiz().id, Number(d.i), d.s || null)),
   qDig: (d) => result(act('quarryDig', focusBiz().id, d.s || null), 'Digging started. Set one or more miners to Dig.'),
+  buyRank: (d) => result(act('buyRank', Number(d.id)), 'Rank bought.'),
   cBuy: (d) => result(act('claimBuy', quarryBiz().id, d.c), 'Claim bought. Send miners there from the crew list.'),
   cPit: (d) => result(act('claimPit', quarryBiz().id, d.c), 'A new pit is open. It has room for more miners.'),
   qJob: (d) => result(act('quarryJob', focusBiz().id, Number(d.w), d.j)),

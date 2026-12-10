@@ -301,6 +301,8 @@ export function runQuarry(state, biz, note) {
   } else {
     for (const { id, site, name } of sitesOf(state, biz)) {
       const home = id == null;
+      // A claim counts as worked on any day someone digs there (NPC claims always are).
+      if (!home && (biz.owner !== 'player' || crewAt(biz, id) > 0)) site.worked = (site.worked || 0) + 1;
       // Quarrying
       const fc = biz.owner !== 'player' && !home ? npcClaimOutput(state, site) : quarryForecast(state, biz, id);
       // Resources are whole numbers: round to nearest, .5 rounds up.

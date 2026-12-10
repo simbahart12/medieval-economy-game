@@ -3,7 +3,7 @@
 // The state is plain JSON, which is also the save file format.
 import {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS, LAYOUT,
-  GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, CLAIMS, goodName,
+  GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, CLAIMS, RANKS, goodName,
 } from './data.js';
 import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
@@ -20,8 +20,10 @@ import {
 } from './construction.js';
 import * as Q from './quarry.js';
 import * as C from './claims.js';
+import * as R from './ranks.js';
+import { netWorth } from './ranks.js';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -71,16 +73,6 @@ export function getBusiness(state, id) {
   return state.businesses.find((b) => b.id === id) || null;
 }
 
-export function netWorth(state) {
-  let n = state.player.coin;
-  for (const b of playerBusinesses(state)) {
-    for (const [g, q] of Object.entries(b.stock)) n += q * sellPrice(state, g, b);
-    for (const [g, q] of Object.entries(Q.onTheRoad(b))) n += q * sellPrice(state, g, b);
-  }
-  // Claims keep their purchase price as land.
-  for (const c of state.claims || []) if (playerBusinesses(state).some((b) => b.id === c.owner)) n += c.price;
-  return Math.round(n);
-}
 
 export function dateInfo(state) {
   const d = state.day - 1;
@@ -132,9 +124,10 @@ export function endDay(state) {
   }
   // 5. The town lives: households use goods, settlers arrive, new orders appear.
   runTown(state);
-  // 6. Wages build up daily and fall due at week end.
+  // 6. Wages build up daily and fall due at week end, with the lord's royalty.
   for (const b of businesses) b.wagesOwed += Q.dailyWage(b);
   if (state.day % CONFIG.daysPerWeek === 0) {
+    R.ranksWeekly(state, addLog);
     for (const b of businesses) {
       if (b.wagesOwed) addCoin(state, b, -b.wagesOwed, 'Wages');
       b.wagesOwed = 0;
@@ -163,6 +156,7 @@ export function endDay(state) {
 
   if (state.day % CONFIG.daysPerSeason === 0) {
     C.claimsSeasonly(state, addLog);
+    R.ranksSeasonly(state, addLog);
     seasonReport(state);
   }
   state.day++;
@@ -269,6 +263,10 @@ export function claimBuy(state, bizId, claimId) {
   const r = C.buyClaim(state, b, claimId);
   if (r.ok) addLog(state, `You bought the ${C.getClaim(state, claimId).name} claim. Send miners there from the crew list.`, 'good');
   return r;
+}
+export function buyRank(state, bizId) {
+  const b = ownBiz(state, bizId);
+  return b ? R.buyRank(state, b, addLog) : { ok: false, reason: 'Not your business' };
 }
 export function claimPit(state, bizId, claimId) {
   const b = ownQuarry(state, bizId);
@@ -512,6 +510,7 @@ export function loadFromJson(json) {
   if (s && s.version === 5) migrateV5(s);
   if (s && s.version === 6) migrateV6(s);
   if (s && s.version === 7) migrateV7(s);
+  if (s && s.version === 8) migrateV8(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -616,6 +615,16 @@ function migrateV6(s) {
   s.version = 7;
 }
 
+// Version 8 had no ranks. Everyone starts at the bottom of their ladder except the town's
+// other owners, who are established; ranks already earned come at the next week end.
+function migrateV8(s) {
+  for (const b of s.businesses) {
+    b.rank = b.owner === 'player' ? 1 : RANKS.npcStartRank;
+    b.since = b.since ?? 1;
+  }
+  s.version = 9;
+}
+
 // Move the shop door along the far left wall.
 export function moveDoor(state, bizId, y) {
   const b = ownBiz(state, bizId);
@@ -634,8 +643,10 @@ export {
   housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
   canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
   sellPrice, buyPrice, QUARRY, goodName, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS,
-  orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount, shopLayout, doorCell, LAYOUT, CLAIMS,
+  orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount, shopLayout, doorCell, LAYOUT, CLAIMS, RANKS,
 };
+export { netWorth };
+export const ranks = { name: R.rankName, progress: R.rankProgress, buyQuote: R.buyQuote, royalty: R.weeklyRoyalty, topOthers: R.topRankOthers, worth: R.rankWorth };
 export const claims = { at: C.claimAt, get: C.getClaim, pitCost: C.pitCost, stoneLeft: C.stoneLeft };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,

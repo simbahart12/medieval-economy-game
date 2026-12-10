@@ -491,6 +491,7 @@ test('claims: buy one, open pits (each dearer), send miners, and stone arrives b
   const s = G.newGame({ trade: 'miner', seed: 61 });
   const b = mine(s);
   s.player.coin = 5000;
+  b.rank = 2;
   const slots = G.workerSlots(b);
   const far = s.claims.find((c) => c.travel === 2);
   assert.ok(G.claimBuy(s, b.id, far.id).ok);
@@ -519,6 +520,7 @@ test('claims: hiring fills claim pits, digging deeper works per site, the map ke
   const s = G.newGame({ trade: 'miner', seed: 62 });
   const b = mine(s);
   s.player.coin = 5000;
+  b.rank = 2;
   s.town.population = 60;
   const c = s.claims[0];
   G.claimBuy(s, b.id, c.id);
@@ -553,6 +555,7 @@ test('claims are 2x2 on the map, and they wear, flood and take pumps like the to
   const s = G.newGame({ trade: 'miner', seed: 65 });
   const b = mine(s);
   s.player.coin = 5000;
+  b.rank = 2;
   const c = s.claims[0];
   assert.equal(G.claims.at(s, c.x + 1, c.y + 1), c);
   assert.equal(G.canPlaceBuilding(s, 'cottage', c.x + 1, c.y + 1).ok, false);
@@ -581,4 +584,52 @@ test('claims are 2x2 on the map, and they wear, flood and take pumps like the to
   const loaded = G.loadFromJson(JSON.stringify(old));
   assert.equal(loaded.claims[0].x, G.CLAIMS.sites[0].x);
   assert.equal(loaded.claims[1].water, 0);
+});
+
+test('ranks: earned at week end, claims need rank 2, and the lord takes a weekly royalty', () => {
+  const s = G.newGame({ trade: 'miner', seed: 71 });
+  const b = mine(s);
+  assert.equal(b.rank, 1);
+  assert.ok(s.businesses.filter((x) => x.owner === 'npc').every((x) => x.rank === G.RANKS.npcStartRank));
+  assert.equal(G.claimBuy(s, b.id, s.claims[0].id).ok, false, 'rank 1 cannot buy claims');
+  // A week: the royalty shows on the ledger.
+  run(s, 7);
+  const roy = b.ledger.last.find((l) => l.label === "Lord's royalty");
+  assert.equal(roy.amount, -G.RANKS.royalty[0]);
+  // Rich and a season in business: rank 2 at the next week end.
+  s.player.coin = 5000;
+  run(s, 28);
+  assert.equal(b.rank, 2);
+  assert.ok(G.claimBuy(s, b.id, s.claims[0].id).ok);
+  assert.equal(G.ranks.royalty(b, s), G.RANKS.royalty[1] + G.RANKS.royaltyPerClaim + G.RANKS.royaltyPerPit);
+  // Rank 3 needs a claim worked for a season and reputation too.
+  const p = G.ranks.progress(s, b);
+  assert.equal(p.next, 3);
+  assert.ok(p.items.some((i) => i.text.startsWith('A claim worked') && !i.ok));
+});
+
+test('ranks: buying in depends on the top owner in that trade, and never past rank 3', () => {
+  const s = G.newGame({ trade: 'miner', seed: 72 });
+  const b = mine(s);
+  s.player.coin = 20000;
+  // No other miner in town: nobody to buy in from.
+  assert.equal(G.buyRank(s, b.id).ok, false);
+  // Pretend another quarry owner exists at rank 3, then 4, then 5.
+  const other = { ...s.businesses.find((x) => x.owner === 'npc'), id: 999, trade: 'miner', owner: 'npc', rank: 3 };
+  s.businesses.push(other);
+  assert.ok(G.buyRank(s, b.id).ok);
+  assert.equal(b.rank, 2);
+  assert.equal(s.player.coin, 20000 - G.RANKS.buyPrice[2]);
+  other.rank = 4;
+  assert.equal(G.buyRank(s, b.id).ok, false, 'top rank 4 still only allows rank 2');
+  other.rank = 5;
+  assert.ok(G.buyRank(s, b.id).ok);
+  assert.equal(b.rank, 3);
+  assert.equal(G.buyRank(s, b.id).ok, false, 'rank 4 and up are earned only');
+  // Old saves get ranks.
+  const old = JSON.parse(G.saveToJson(G.newGame({ trade: 'miner', seed: 73 })));
+  old.version = 8;
+  for (const x of old.businesses) { delete x.rank; delete x.since; }
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  assert.ok(loaded.businesses.every((x) => x.rank >= 1 && x.since === 1));
 });

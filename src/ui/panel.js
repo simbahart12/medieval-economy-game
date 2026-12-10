@@ -117,6 +117,7 @@ function businessCard(app) {
     ${tabs}
     <h2>${esc(biz.name)} <span class="tag">${esc(t.name)}</span></h2>
     ${rep.note ? `<p class="warn">${esc(rep.note)}</p>` : ''}
+    ${rankBlock(app, biz)}
     <div class="row"><span>Workers <b>${biz.workers}</b> of ${slots} places</span>
       <span><button class="sm" data-act="hire">Hire</button>${biz.crew ? '' : ' <button class="sm" data-act="fire">Let go</button>'}</span></div>
     <p class="muted">${G.laborPool(s)} townsfolk looking for work. Wages ${fmt(G.quarry.dailyWage(biz) / Math.max(biz.workers, 1))} coin a day each, paid in ${d.daysToWages} day${d.daysToWages === 1 ? '' : 's'} (${fmt(biz.wagesOwed + G.quarry.dailyWage(biz) * d.daysToWages)} due).</p>
@@ -127,6 +128,22 @@ function businessCard(app) {
     ${t.outputs.length ? `<label class="chk"><input type="checkbox" data-act="flag" data-f="autoSell" ${biz.autoSell ? 'checked' : ''}> Sell what I make at the end of each day</label>` : ''}
     <button data-act="enter" data-id="${biz.id}">Enter building</button>
   </section>`;
+}
+
+// Rank: where you stand in your profession, what the next rank needs, buying in, and the royalty.
+function rankBlock(app, biz) {
+  const s = app.state;
+  const R = G.ranks;
+  const rank = biz.rank || 1;
+  const p = R.progress(s, biz);
+  const q = R.buyQuote(s, biz);
+  const roy = R.royalty(biz, s);
+  const steps = [1, 2, 3, 4, 5].map((i) => `<span class="pip ${i <= rank ? 'on' : ''}" title="${esc(R.name(biz, i))}"></span>`).join('');
+  const needs = p ? `<ul class="needs">${p.items.map((i) => `<li class="${i.ok ? 'ok' : ''}">${i.ok ? '✓' : '○'} ${esc(i.text)} <span class="muted">(${esc(i.have)})</span></li>`).join('')}</ul>` : '';
+  return `<div class="rank"><div class="row"><span><b>Rank ${rank}: ${esc(R.name(biz))}</b></span><span class="pips">${steps}</span></div>
+    ${p ? `<p class="muted">Next, ${esc(R.name(biz, p.next))}. Ranks are earned at the end of a week once all of these are met:</p>${needs}` : '<p class="muted">The top of your trade.</p>'}
+    ${q.ok ? `<div class="row"><span class="muted">Or buy in now: someone in this trade ranks high enough.</span><button class="sm" data-act="buyRank" data-id="${biz.id}">Buy rank ${q.next} · ${q.price}</button></div>` : ''}
+    <p class="muted">Lord's royalty: ${roy} coin a week (by rank${G.quarry.ownedClaims(s, biz).length ? ', plus your claims and their pits' : ''}).</p></div>`;
 }
 
 function quarryWork(app, biz) {
@@ -258,7 +275,8 @@ function claimBody(app, c, full) {
       ${n ? `<p class="muted">Today: ${fc || 'nothing'}, arriving in ${c.travel} day${c.travel === 1 ? '' : 's'} (carting ${C.haulPerDay * c.travel} coin a load).</p>` : '<p class="warn">Nobody works here. Send miners from the crew list (Business tab).</p>'}
       ${full ? `${layers}${dig}${siteCondition(biz, c, c.id)}` : ''}`;
   } else if (c.owner == null) {
-    html += biz ? `<div class="row"><span class="muted">Comes with 1 pit for ${C.minersPerPit} miners. More pits cost more each time.</span><button class="sm" data-act="cBuy" data-c="${esc(c.id)}">Buy · ${c.price}</button></div>`
+    html += biz && (biz.rank || 1) < G.RANKS.claimRank ? `<p class="muted">Buying a claim needs rank ${G.RANKS.claimRank} (${esc(G.ranks.name(biz, G.RANKS.claimRank))}). Price ${c.price}.</p>`
+      : biz ? `<div class="row"><span class="muted">Comes with 1 pit for ${C.minersPerPit} miners. More pits cost more each time.</span><button class="sm" data-act="cBuy" data-c="${esc(c.id)}">Buy · ${c.price}</button></div>`
       : '<p class="muted">Only a quarry can buy and work a claim.</p>';
   } else html += `<p class="muted">${c.pits} pit${c.pits === 1 ? '' : 's'} working.</p>`;
   return html;

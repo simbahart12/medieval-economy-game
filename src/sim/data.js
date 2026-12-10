@@ -261,6 +261,30 @@ export const QUARRY = {
   minerNames: ['Garth', 'Mabel', 'Ulf', 'Brenna', 'Odo', 'Nell', 'Piers', 'Ysolde', 'Tam', 'Ingrid', 'Royce', 'Hett', 'Corin', 'Wyn', 'Dagny', 'Fenn'],
 };
 
+// Ranks: every profession has five. They are earned (checked each week end);
+// you can also buy into a profession part way up if its top owner is high enough.
+// All numbers are first guesses for tuning.
+export const RANKS = {
+  names: {
+    miner: ['Pit owner', 'Quarry master', 'Mine owner', 'Mining company', 'Guild-ranked company'],
+    other: ['Small business', 'Established', 'Master', 'Company', 'Guild-ranked'],
+  },
+  // What it takes to earn each rank (index = rank - 1). Claims and reputation only count for quarries.
+  needs: [
+    null,
+    { worth: 1000, days: 30 },
+    { worth: 3000, claimSeason: true, rep: 20 },
+    { worth: 8000, claims: 3, rep: 40 },
+    { worth: 20000, rep: 70, guild: true },
+  ],
+  buyPrice: { 2: 1500, 3: 4000 },
+  royalty: [10, 20, 40, 80, 160], // the lord's cut each week, by rank
+  royaltyPerClaim: 5,
+  royaltyPerPit: 5, // per pit dug in a claim
+  claimRank: 2, // rank needed to buy a claim
+  npcStartRank: 2, // the town's other owners are established businesses
+};
+
 // Mining claims: rock outcrops outside town that any quarry can buy and dig.
 // Farther claims hold more and better stone, but carts take days to bring it in.
 // All numbers are first guesses for tuning.

@@ -1,5 +1,5 @@
 // Businesses: workers, production, and the simple rules NPC owners follow.
-import { TRADES, RECIPES, GOODS, BUILDING_TYPES, CONFIG, NPC_NAMES, CUSTOMERS, goodName } from './data.js';
+import { TRADES, RECIPES, GOODS, BUILDING_TYPES, CONFIG, NPC_NAMES, CUSTOMERS, RANKS, goodName } from './data.js';
 import { defaultInterior, defaultPit, shopLayout } from './interior.js';
 import { rngNext, rngInt } from './rng.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool } from './accounts.js';
@@ -33,6 +33,11 @@ export function createBusiness(state, { trade, owner, building, workers }) {
     ledger: { current: [], last: [] },
     report: { made: {}, used: {}, note: '' },
     lastReport: { made: {}, used: {}, note: '' },
+    // A second business in a trade you already run starts at your rank there.
+    rank: owner === 'player'
+      ? Math.max(1, ...state.businesses.filter((b) => b.owner === 'player' && b.trade === trade).map((b) => b.rank || 1))
+      : RANKS.npcStartRank,
+    since: state.day,
   };
   const pit = BUILDING_TYPES[building.type].pit;
   if (pit) biz.pit = defaultPit(pit[0], pit[1], () => newId(state));
