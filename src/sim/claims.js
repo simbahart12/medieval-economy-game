@@ -50,7 +50,7 @@ export function buyClaim(state, biz, id) {
   return { ok: true, cost: c.price };
 }
 
-// Rank 1 may own one claim; expanding (more claims, more pits) needs rank 2.
+// Rank 1 may own one claim (and dig more pits in it); more claims need rank 2.
 export function canBuyClaim(state, biz) {
   return (biz.rank || 1) >= RANKS.claimRank || !(state.claims || []).some((c) => c.owner === biz.id);
 }
@@ -58,7 +58,6 @@ export function canBuyClaim(state, biz) {
 export function openPit(state, biz, id) {
   const c = getClaim(state, id);
   if (!c || c.owner !== biz.id) return { ok: false, reason: 'You do not own that claim' };
-  if ((biz.rank || 1) < RANKS.claimRank) return { ok: false, reason: `More pits need rank ${RANKS.claimRank}` };
   if (c.pits >= CLAIMS.maxPits) return { ok: false, reason: `${c.name} has room for ${CLAIMS.maxPits} pits at most` };
   const cost = pitCost(c);
   if (getCoin(state, biz) < cost) return { ok: false, reason: `Needs ${cost} coin` };

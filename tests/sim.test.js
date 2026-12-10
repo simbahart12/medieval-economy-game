@@ -593,7 +593,11 @@ test('ranks: earned at week end, claims need rank 2, and the lord takes a weekly
   assert.ok(s.businesses.filter((x) => x.owner === 'npc').every((x) => x.rank === G.RANKS.npcStartRank));
   assert.ok(G.claimBuy(s, b.id, s.claims[0].id).ok, 'rank 1 may own one claim');
   assert.equal(G.claimBuy(s, b.id, s.claims[1].id).ok, false, 'but not a second');
-  assert.equal(G.claimPit(s, b.id, s.claims[0].id).ok, false, 'or add pits');
+  assert.ok(G.claimPit(s, b.id, s.claims[0].id).ok, 'pits inside it are fine');
+  s.claims[0].pits = 1;
+  // A second quarry needs rank 2; a first workshop in a new trade does not.
+  assert.ok(G.sameTradeBlock(s, 'miner'));
+  assert.equal(G.sameTradeBlock(s, 'woodworker'), null);
   // A week: the royalty shows on the ledger.
   run(s, 7);
   const roy = b.ledger.last.find((l) => l.label === "Lord's royalty");
@@ -602,8 +606,7 @@ test('ranks: earned at week end, claims need rank 2, and the lord takes a weekly
   s.player.coin = 5000;
   run(s, 28);
   assert.equal(b.rank, 2);
-  assert.ok(G.claimPit(s, b.id, s.claims[0].id).ok, 'rank 2 can add pits');
-  s.claims[0].pits = 1;
+  assert.equal(G.sameTradeBlock(s, 'miner'), null, 'rank 2 may own a second quarry');
   assert.ok(G.claimBuy(s, b.id, s.claims[1].id).ok, 'and buy more claims');
   s.claims[1].owner = null;
   assert.equal(G.ranks.royalty(b, s), G.RANKS.royalty[1] + G.RANKS.royaltyPerClaim + G.RANKS.royaltyPerPit);

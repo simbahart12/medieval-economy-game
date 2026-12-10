@@ -380,10 +380,22 @@ export function ownershipStatus(state) {
   return { count, need: need ?? null, worth, unlocked: need != null && worth >= need };
 }
 
+// A first building in a new profession is always allowed; a second in the same trade needs rank 2 there.
+export function sameTradeBlock(state, trade) {
+  const mine = playerBusinesses(state).filter((b) => b.trade === trade);
+  const pending = state.orders.some((o) => o.client === 'player' && o.type === 'workshop' && o.newTrade === trade && ['open', 'accepted', 'building'].includes(o.status));
+  if (!mine.length && !pending) return null;
+  const rank = Math.max(1, ...mine.map((b) => b.rank || 1));
+  if (rank < RANKS.claimRank) return `A second ${TRADES[trade].site.toLowerCase()} needs rank ${RANKS.claimRank} in that trade`;
+  return null;
+}
+
 export function commissionWorkshop(state, trade, x, y) {
   if (!TRADES[trade]) return { ok: false, reason: 'Unknown trade' };
   const s = ownershipStatus(state);
   if (!s.unlocked) return { ok: false, reason: s.need == null ? 'You own as many buildings as this build allows' : `Reach ${s.need} net worth first` };
+  const same = sameTradeBlock(state, trade);
+  if (same) return { ok: false, reason: same };
   const check = canPlaceBuilding(state, 'workshop', x, y);
   if (!check.ok) return check;
   const order = postOrder(state, { type: 'workshop', client: 'player', newTrade: trade, plot: { x, y }, note: `Your new ${TRADES[trade].site.toLowerCase()}` });

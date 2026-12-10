@@ -281,7 +281,7 @@ export const RANKS = {
   royalty: [10, 20, 40, 80, 160], // the lord's cut each week, by rank
   royaltyPerClaim: 5,
   royaltyPerPit: 5, // per pit dug in a claim
-  claimRank: 2, // rank 1 may own one claim with one pit; this rank is needed to own more or add pits
+  claimRank: 2, // rank 1 may own one claim; this rank is needed to own more claims, or a 2nd building in the same trade
   npcStartRank: 2, // the town's other owners are established businesses
 };
 
