@@ -591,16 +591,21 @@ test('ranks: earned at week end, claims need rank 2, and the lord takes a weekly
   const b = mine(s);
   assert.equal(b.rank, 1);
   assert.ok(s.businesses.filter((x) => x.owner === 'npc').every((x) => x.rank === G.RANKS.npcStartRank));
-  assert.equal(G.claimBuy(s, b.id, s.claims[0].id).ok, false, 'rank 1 cannot buy claims');
+  assert.ok(G.claimBuy(s, b.id, s.claims[0].id).ok, 'rank 1 may own one claim');
+  assert.equal(G.claimBuy(s, b.id, s.claims[1].id).ok, false, 'but not a second');
+  assert.equal(G.claimPit(s, b.id, s.claims[0].id).ok, false, 'or add pits');
   // A week: the royalty shows on the ledger.
   run(s, 7);
   const roy = b.ledger.last.find((l) => l.label === "Lord's royalty");
-  assert.equal(roy.amount, -G.RANKS.royalty[0]);
+  assert.equal(roy.amount, -(G.RANKS.royalty[0] + G.RANKS.royaltyPerClaim + G.RANKS.royaltyPerPit));
   // Rich and a season in business: rank 2 at the next week end.
   s.player.coin = 5000;
   run(s, 28);
   assert.equal(b.rank, 2);
-  assert.ok(G.claimBuy(s, b.id, s.claims[0].id).ok);
+  assert.ok(G.claimPit(s, b.id, s.claims[0].id).ok, 'rank 2 can add pits');
+  s.claims[0].pits = 1;
+  assert.ok(G.claimBuy(s, b.id, s.claims[1].id).ok, 'and buy more claims');
+  s.claims[1].owner = null;
   assert.equal(G.ranks.royalty(b, s), G.RANKS.royalty[1] + G.RANKS.royaltyPerClaim + G.RANKS.royaltyPerPit);
   // Rank 3 needs a claim worked for a season and reputation too.
   const p = G.ranks.progress(s, b);

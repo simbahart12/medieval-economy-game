@@ -40,7 +40,7 @@ export function buyClaim(state, biz, id) {
   const c = getClaim(state, id);
   if (!c) return { ok: false, reason: 'No such claim' };
   if (c.owner != null) return { ok: false, reason: c.owner === biz.id ? 'You already own it' : `${c.ownerName} owns it` };
-  if ((biz.rank || 1) < RANKS.claimRank) return { ok: false, reason: `Buying claims needs rank ${RANKS.claimRank}` };
+  if (!canBuyClaim(state, biz)) return { ok: false, reason: `A second claim needs rank ${RANKS.claimRank}` };
   if (getCoin(state, biz) < c.price) return { ok: false, reason: `Needs ${c.price} coin` };
   addCoin(state, biz, -c.price, `Claim: ${c.name}`);
   c.owner = biz.id;
@@ -50,9 +50,15 @@ export function buyClaim(state, biz, id) {
   return { ok: true, cost: c.price };
 }
 
+// Rank 1 may own one claim; expanding (more claims, more pits) needs rank 2.
+export function canBuyClaim(state, biz) {
+  return (biz.rank || 1) >= RANKS.claimRank || !(state.claims || []).some((c) => c.owner === biz.id);
+}
+
 export function openPit(state, biz, id) {
   const c = getClaim(state, id);
   if (!c || c.owner !== biz.id) return { ok: false, reason: 'You do not own that claim' };
+  if ((biz.rank || 1) < RANKS.claimRank) return { ok: false, reason: `More pits need rank ${RANKS.claimRank}` };
   if (c.pits >= CLAIMS.maxPits) return { ok: false, reason: `${c.name} has room for ${CLAIMS.maxPits} pits at most` };
   const cost = pitCost(c);
   if (getCoin(state, biz) < cost) return { ok: false, reason: `Needs ${cost} coin` };
@@ -74,7 +80,7 @@ export function claimsWeekly(state, addLog) {
       }
     }
     const free = claims.filter((c) => c.owner == null).sort((a, c) => a.price - c.price);
-    if (free.length && (b.rank || 1) >= RANKS.claimRank && getCoin(state, b) > free[0].price + CLAIMS.npcCoinBuffer && rngNext(state) < CLAIMS.npcBuyChance) {
+    if (free.length && canBuyClaim(state, b) && getCoin(state, b) > free[0].price + CLAIMS.npcCoinBuffer && rngNext(state) < CLAIMS.npcBuyChance) {
       const c = free[0];
       addCoin(state, b, -c.price, `Claim: ${c.name}`);
       Object.assign(c, { owner: b.id, ownerName: b.name, pits: 1 });

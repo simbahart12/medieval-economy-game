@@ -647,7 +647,7 @@ export {
 };
 export { netWorth };
 export const ranks = { name: R.rankName, progress: R.rankProgress, buyQuote: R.buyQuote, royalty: R.weeklyRoyalty, topOthers: R.topRankOthers, worth: R.rankWorth };
-export const claims = { at: C.claimAt, get: C.getClaim, pitCost: C.pitCost, stoneLeft: C.stoneLeft };
+export const claims = { canBuy: C.canBuyClaim, at: C.claimAt, get: C.getClaim, pitCost: C.pitCost, stoneLeft: C.stoneLeft };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,
   dailyWage: Q.dailyWage, repTier: Q.repTier, isRestDay: Q.isRestDay, reserve: Q.contractReserve,

@@ -271,12 +271,12 @@ function claimBody(app, c, full) {
     const cap = G.quarry.siteCap(s, biz, c.id);
     const fc = stoneText(G.quarry.forecast(s, biz, c.id));
     html += `<div class="row"><span>${c.pits} pit${c.pits === 1 ? '' : 's'} · miners <b>${n}</b> of ${cap}</span>
-      ${c.pits < C.maxPits ? `<button class="sm" data-act="cPit" data-c="${esc(c.id)}">Open a pit · ${G.claims.pitCost(c)}</button>` : '<span class="muted">No room for more pits</span>'}</div>
+      ${c.pits >= C.maxPits ? '<span class="muted">No room for more pits</span>' : (biz.rank || 1) < G.RANKS.claimRank ? `<span class="muted">More pits at rank ${G.RANKS.claimRank}</span>` : `<button class="sm" data-act="cPit" data-c="${esc(c.id)}">Open a pit · ${G.claims.pitCost(c)}</button>`}</div>
       ${n ? `<p class="muted">Today: ${fc || 'nothing'}, arriving in ${c.travel} day${c.travel === 1 ? '' : 's'} (carting ${C.haulPerDay * c.travel} coin a load).</p>` : '<p class="warn">Nobody works here. Send miners from the crew list (Business tab).</p>'}
       ${full ? `${layers}${dig}${siteCondition(biz, c, c.id)}` : ''}`;
   } else if (c.owner == null) {
-    html += biz && (biz.rank || 1) < G.RANKS.claimRank ? `<p class="muted">Buying a claim needs rank ${G.RANKS.claimRank} (${esc(G.ranks.name(biz, G.RANKS.claimRank))}). Price ${c.price}.</p>`
-      : biz ? `<div class="row"><span class="muted">Comes with 1 pit for ${C.minersPerPit} miners. More pits cost more each time.</span><button class="sm" data-act="cBuy" data-c="${esc(c.id)}">Buy · ${c.price}</button></div>`
+    html += biz && !G.claims.canBuy(s, biz) ? `<p class="muted">A second claim needs rank ${G.RANKS.claimRank} (${esc(G.ranks.name(biz, G.RANKS.claimRank))}). Price ${c.price}.</p>`
+      : biz ? `<div class="row"><span class="muted">Comes with 1 pit for ${C.minersPerPit} miners. More pits (rank ${G.RANKS.claimRank}) cost more each time.</span><button class="sm" data-act="cBuy" data-c="${esc(c.id)}">Buy · ${c.price}</button></div>`
       : '<p class="muted">Only a quarry can buy and work a claim.</p>';
   } else html += `<p class="muted">${c.pits} pit${c.pits === 1 ? '' : 's'} working.</p>`;
   return html;
