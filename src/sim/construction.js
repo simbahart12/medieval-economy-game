@@ -185,6 +185,7 @@ export function completeOrder(state, order, builder) {
   if (order.expand) {
     const e = order.expand;
     const biz = state.businesses.find((x) => x.id === e.bizId);
+    if (biz) biz.builtValue = (biz.builtValue || 0) + order.payment; // counts toward net worth
     const grid = biz && (e.part === 'pit' ? biz.pit : biz.interior);
     if (grid) {
       if (e.side === 'x') grid.w++;

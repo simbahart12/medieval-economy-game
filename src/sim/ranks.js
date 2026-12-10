@@ -1,8 +1,8 @@
 // Ranks and the lord's royalty. Every business has a rank from 1 to 5 in its profession.
 // Ranks are earned at week end; a player can buy into a profession part way up.
-import { RANKS, TRADES, QUARRY, CONFIG } from './data.js';
+import { RANKS, TRADES, QUARRY, CONFIG, INTERIOR_ITEMS } from './data.js';
 import { addCoin, getCoin } from './accounts.js';
-import { sellPrice } from './market.js';
+import { sellPrice, buyPrice } from './market.js';
 import { onTheRoad } from './quarry.js';
 
 export function rankName(biz, rank = biz.rank) {
@@ -13,11 +13,26 @@ export function rankName(biz, rank = biz.rank) {
 const isPlayer = (b) => b.owner === 'player';
 const quarryTrade = (b) => !!TRADES[b.trade].quarry;
 
-// The player's net worth: coin, stock (in storage and on carts) and claims, at what they would sell for.
+// Furniture (at today's material prices) and paid-for extensions, at a share of their cost,
+// less wages owed but not yet paid.
+export function fixedValue(state, biz) {
+  let cost = biz.builtValue || 0;
+  for (const grid of [biz.interior, biz.pit]) {
+    if (!grid) continue;
+    for (const it of grid.items) {
+      for (const [g, q] of Object.entries(INTERIOR_ITEMS[it.type].cost || {})) cost += q * buyPrice(state, g);
+    }
+  }
+  return cost * RANKS.assetShare - (biz.wagesOwed || 0);
+}
+
+// The player's net worth: coin, stock (in storage and on carts), claims, furniture and
+// extensions, less wages owed.
 export function netWorth(state) {
   let n = state.player.coin;
   const mine = state.businesses.filter(isPlayer);
   for (const b of mine) {
+    n += fixedValue(state, b);
     for (const [g, q] of Object.entries(b.stock)) n += q * sellPrice(state, g, b);
     for (const [g, q] of Object.entries(onTheRoad(b))) n += q * sellPrice(state, g, b);
   }
@@ -29,7 +44,7 @@ export function netWorth(state) {
 // What one business is worth toward its rank. The player's businesses share the player's purse.
 export function rankWorth(state, biz) {
   if (isPlayer(biz)) return netWorth(state);
-  let n = getCoin(state, biz);
+  let n = getCoin(state, biz) + fixedValue(state, biz);
   for (const [g, q] of Object.entries(biz.stock)) n += q * sellPrice(state, g, biz);
   for (const c of state.claims || []) if (c.owner === biz.id) n += c.price;
   return Math.round(n);

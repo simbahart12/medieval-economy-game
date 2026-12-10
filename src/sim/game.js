@@ -23,7 +23,7 @@ import * as C from './claims.js';
 import * as R from './ranks.js';
 import { netWorth } from './ranks.js';
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -523,6 +523,7 @@ export function loadFromJson(json) {
   if (s && s.version === 6) migrateV6(s);
   if (s && s.version === 7) migrateV7(s);
   if (s && s.version === 8) migrateV8(s);
+  if (s && s.version === 9) migrateV9(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -635,6 +636,22 @@ function migrateV8(s) {
     b.since = b.since ?? 1;
   }
   s.version = 9;
+}
+
+// Version 9 did not record what extensions cost. Estimate it from the tiles added since the start.
+function migrateV9(s) {
+  for (const b of s.businesses) {
+    if (b.builtValue != null) continue;
+    let v = 0;
+    const type = BUILDING_TYPES[getBuilding(s, b.buildingId)?.type];
+    for (const [part, grid, start] of [['floor', b.interior, type && type.interior], ['pit', b.pit, type && type.pit]]) {
+      if (!grid || !start) continue;
+      const extra = Math.max(0, grid.w * grid.h - start[0] * start[1]);
+      for (const [g, q] of Object.entries(EXPANSION[part].perTile)) v += extra * q * GOODS[g].base * CONFIG.orderMarkup;
+    }
+    b.builtValue = Math.round(v);
+  }
+  s.version = 10;
 }
 
 // Move the shop door along the far left wall.

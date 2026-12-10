@@ -642,3 +642,21 @@ test('ranks: buying in depends on the top owner in that trade, and never past ra
   const loaded = G.loadFromJson(JSON.stringify(old));
   assert.ok(loaded.businesses.every((x) => x.rank >= 1 && x.since === 1));
 });
+
+test('net worth counts furniture and extensions at half cost, less wages owed', () => {
+  const s = G.newGame({ trade: 'miner', seed: 81 });
+  const b = mine(s);
+  const base = G.netWorth(s);
+  assert.ok(base > s.player.coin, 'starting furniture counts');
+  b.builtValue = 200;
+  assert.equal(G.netWorth(s), base + 100);
+  b.wagesOwed = 30;
+  assert.equal(G.netWorth(s), base + 70);
+  // Old saves get an estimate for extensions they already built.
+  const old = JSON.parse(G.saveToJson(s));
+  old.version = 9;
+  for (const x of old.businesses) delete x.builtValue;
+  old.businesses.find((x) => x.id === b.id).pit.w += 1;
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  assert.ok(loaded.businesses.find((x) => x.id === b.id).builtValue > 0);
+});
