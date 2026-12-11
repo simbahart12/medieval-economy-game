@@ -293,6 +293,7 @@ const actions = {
   cPump: (d) => result(act('claimPump', quarryBiz().id, d.c), 'A pump is working at the claim.'),
   qAle: () => result(act('quarryAle', focusBiz().id), 'The crew cheers. Morale is up.'),
   cmAccept: (d) => result(act('commissionAccept', focusBiz().id, Number(d.id)), 'Commission accepted.'),
+  gwDeliver: (d) => result(act('greatWorkDeliver', focusBiz().id, d.g, Number(d.q)), 'Delivered.'),
   cmDecline: (d) => result(act('commissionDecline', focusBiz().id, Number(d.id))),
   mMend: () => result(act('masonMend', focusBiz().id), 'Tools sharpened.'),
   mTools: (d) => result(act('masonTools', focusBiz().id, d.t), 'New tools bought.'),

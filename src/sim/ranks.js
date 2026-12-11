@@ -81,6 +81,7 @@ export function rankProgress(state, biz) {
       const best = Math.max(-1, ...(biz.crew || []).map((w) => levelInfo(w).lv));
       items.push({ text: `A ${MASON.levels[need.crewLevel].name.toLowerCase()} mason or better on the crew`, have: best >= 0 ? MASON.levels[best].name.toLowerCase() : 'nobody', ok: best >= need.crewLevel });
     }
+    if (need.greatWork) items.push({ text: 'Help finish a great work (deliver at least a tenth of it)', have: `${biz.greatWorks || 0}`, ok: (biz.greatWorks || 0) >= need.greatWork });
   }
   if (need.guild) items.push({ text: 'An invitation from the guild (comes at a season end once the rest is met)', have: biz.guildInvited ? 'invited' : 'not yet', ok: !!biz.guildInvited });
   return { next, items, ok: items.every((i) => i.ok) };

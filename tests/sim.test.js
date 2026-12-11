@@ -872,3 +872,38 @@ test('commissions are offered, accepted, delivered from stock and paid', () => {
   G.endDay(s);
   assert.equal(d.status, 'failed');
 });
+
+test('great works: announced, rank-gated delivery, stages finish, bonus and rank 5 credit', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 5 });
+  const b = mine(s);
+  s.day = G.greatWorks.data.firstDay;
+  G.endDay(s);
+  const st = G.greatWorks.stage(s);
+  assert.ok(st, 'a work is announced');
+  assert.equal(st.def.id, 'wall');
+  b.stock.block = 50;
+  assert.equal(G.greatWorkDeliver(s, b.id, 'block', 10).ok, false, 'rank 1 cannot deliver');
+  b.rank = 4;
+  const coin = s.player.coin;
+  const r = G.greatWorkDeliver(s, b.id, 'block', 10);
+  assert.ok(r.ok);
+  assert.equal(b.stock.block, 40);
+  assert.equal(s.player.coin, coin + G.greatWorks.pay('block', 10));
+  // Fill every stage ourselves so the player has a big share.
+  for (let i = 0; i < 3; i++) {
+    const cur = G.greatWorks.stage(s);
+    for (const [g, n] of Object.entries(cur.left)) { b.stock[g] = (b.stock[g] || 0) + n; if (n) assert.ok(G.greatWorkDeliver(s, b.id, g, n).ok); }
+  }
+  assert.equal(G.greatWorks.stage(s), null);
+  assert.equal(s.greatWorks.done[0].id, 'wall');
+  assert.ok(s.greatWorks.done[0].share > 90);
+  assert.equal(b.greatWorks, 1);
+  assert.ok(G.greatWorks.bonus(s, 'pop') > 0);
+});
+
+test('great works finish without the player through regional masons', () => {
+  const s = G.newGame({ trade: 'miner', seed: 3 });
+  run(s, G.greatWorks.data.firstDay + 260);
+  assert.ok(s.greatWorks.done.length >= 1);
+  assert.equal(s.greatWorks.done[0].share, 0);
+});

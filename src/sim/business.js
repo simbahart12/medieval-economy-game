@@ -7,6 +7,7 @@ import { marketBuy, marketSell, buyPrice, sellPrice } from './market.js';
 import { initQuarry, runQuarry, addWorker, removeWorker, npcQuarry, contractReserve, season } from './quarry.js';
 import { initMason, runMason, masonCapacity, isMason, recipeCap } from './mason.js';
 import { commissionReserve } from './commissions.js';
+import { worksBonus } from './greatworks.js';
 
 export function newId(state) {
   return state.nextId++;
@@ -165,7 +166,8 @@ export function hasShop(biz) {
 export function customersExpected(biz, state = null) {
   const tiles = biz.interior.w * biz.interior.h;
   const sea = state && biz.quarry ? season(state).customers : 1;
-  return tiles * CUSTOMERS.perFloorTile * shopLayout(biz.interior).mult * sea;
+  const works = state ? 1 + worksBonus(state, 'customers') : 1;
+  return tiles * CUSTOMERS.perFloorTile * shopLayout(biz.interior).mult * sea * works;
 }
 
 // Customers come in, buy the shop-only goods they want at the full price, and leave.

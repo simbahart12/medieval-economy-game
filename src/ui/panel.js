@@ -66,7 +66,10 @@ export function panelHtml(app) {
     if (sub === 'crew') parts.push(tab(`<section class="card"><h2>Crew</h2>${crewHtml(app, focus)}</section>`, 'you'));
     else if (sub === 'cutting') parts.push(tab(`<section class="card"><h2>Cutting</h2>${masonPlan(app, focus)}</section>`, 'you'));
     else if (sub === 'carving') parts.push(tab(`<section class="card"><h2>Carving</h2>${masonCarving(app, focus)}</section>`, 'you'));
-    else if (sub === 'jobs') parts.push(tab(`<section class="card"><h2>Commissions</h2>${masonJobs(app, focus)}</section>`, 'you'));
+    else if (sub === 'jobs') {
+      parts.push(tab(`<section class="card"><h2>Commissions</h2>${masonJobs(app, focus)}</section>`, 'you'));
+      parts.push(tab(`<section class="card"><h2>Great works</h2>${greatWorksCard(app, focus)}</section>`, 'you'));
+    }
     else if (sub === 'tools') {
       parts.push(tab(`<section class="card"><h2>Tools</h2>${masonTools(app, focus)}</section>`, 'you'));
       parts.push(tab(`<section class="card"><h2>Stone deliveries</h2>${masonSupply(app, focus)}</section>`, 'you'));
@@ -360,6 +363,40 @@ function masonJobs(app, biz) {
   }).join('') || '<p class="muted">No commissions right now. New ones come in every week or so.</p>';
   return `${rows}
     ${help(`Townsfolk order carved pieces of a set grade and pay about ${Math.round((G.MASON.commissions.payMult - 1) * 100)}% over the usual price. Pieces in storage are handed over automatically and are not sold to anyone else. Finishing on time raises your reputation, which brings richer clients; missing a deadline hurts it.`)}`;
+}
+
+function greatWorksCard(app, biz) {
+  const s = app.state;
+  const W = G.greatWorks;
+  const D = W.data;
+  const gw = s.greatWorks || { done: [], next: D.firstDay };
+  const done = gw.done.map((d) => `<li><b>${esc(W.def(d.id).name)}</b> (day ${d.day}): ${esc(W.def(d.id).effect)}. You delivered ${d.share}%.</li>`).join('');
+  const doneHtml = done ? `<p class="muted">Finished:</p><ul>${done}</ul>` : '';
+  const helpHtml = help(`The town builds a wall, a bridge and a church tower, one at a time, each in stages. Masons of rank ${D.minRank} (${esc(G.RANKS.names.stoneworker[D.minRank - 1])}) and up can deliver stone goods to the current stage and are paid ${Math.round((D.payMult - 1) * 100)}% over the base price per piece. Masons from the region deliver too, so stages finish without you. When a work is done the town gains a lasting effect, and you get a share of its bonus by how much you delivered. Delivering at least ${Math.round(D.shareForCredit * 100)}% of a work counts toward rank 5.`);
+  const st = W.stage(s);
+  if (!st) {
+    const left = Math.max(0, gw.next - s.day);
+    const nextDef = D.works.find((w) => !gw.done.some((d) => d.id === w.id));
+    const msg = nextDef ? `<p class="muted">No great work right now. The town plans the ${esc(nextDef.name.toLowerCase())} in about ${left} day${left === 1 ? '' : 's'}.</p>` : '<p class="muted">The town has finished every great work for now.</p>';
+    return msg + doneHtml + helpHtml;
+  }
+  const rankOk = (biz.rank || 1) >= D.minRank;
+  const rows = Object.entries(st.stage.needs).map(([g, need]) => {
+    const got = need - st.left[g];
+    const can = rankOk ? W.can(s, biz, g) : 0;
+    const one = W.pay(g, 1);
+    const btn = st.left[g] <= 0 ? '<span class="good">done</span>'
+      : `<button class="sm ${can ? 'primary' : ''}" data-act="gwDeliver" data-g="${g}" data-q="${can}" ${can ? '' : 'disabled'}>Deliver ${can || ''}</button>`;
+    return `<tr><td>${esc(GOODS[g].short)}</td><td>${got} / ${need}</td><td>${one} each</td><td>${btn}</td></tr>`;
+  }).join('');
+  const dueIn = st.dueDay - s.day;
+  const share = st.cur.totalValue ? Math.round((st.cur.playerValue / st.cur.totalValue) * 100) : 0;
+  return `<p><b>${esc(st.def.name)}</b>, stage ${st.cur.stage + 1} of ${st.def.stages.length}: ${esc(st.stage.name)}.
+    <span class="muted">${dueIn >= 0 ? `Planned to finish in ${dueIn} days.` : 'Running late.'} When done: ${esc(st.def.effect.toLowerCase())}. Bonus pool ${st.def.bonus} coin.</span></p>
+    ${rankOk ? '' : `<p class="warn">You need rank ${D.minRank} (${esc(G.RANKS.names.stoneworker[D.minRank - 1])}) to deliver.</p>`}
+    <table class="plan"><tr><th>Needs</th><th>Delivered</th><th>Pays</th><th></th></tr>${rows}</table>
+    <p class="muted">Your share of this work so far: ${share}%.</p>
+    ${doneHtml}${helpHtml}`;
 }
 
 function masonPlan(app, biz) {

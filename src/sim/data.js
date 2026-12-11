@@ -336,7 +336,7 @@ export const RANKS = {
     // Quarries: claims and reputation. Masons: blocks cut and the best mason on the crew.
     { worth: 3000, claimSeason: true, rep: 20, cutGood: 60, crewLevel: 2 },
     { worth: 8000, claims: 3, rep: 40, cutFine: 25, crewLevel: 3 },
-    { worth: 20000, rep: 70, guild: true },
+    { worth: 20000, rep: 70, guild: true, greatWork: 1 }, // masons also need a great work they helped finish
   ],
   buyPrice: { 2: 1500, 3: 4000 },
   royalty: [10, 20, 40, 80, 160], // the lord's cut each week, by rank
@@ -452,4 +452,44 @@ export const MASON = {
     sizes: [5, 10, 20, 30],
   },
   masonNames: ['Aldo', 'Bertha', 'Cuthbert', 'Edda', 'Fulk', 'Gisla', 'Hamo', 'Isolde', 'Jory', 'Kendra', 'Lambert', 'Maud', 'Osric', 'Petra', 'Rolf', 'Sibyl'],
+};
+
+// Great works: long town projects built in stages. Each stage asks for stone goods;
+// masons of the rank below deliver from stock, paid per piece, and share a bonus at the end.
+// Other masons in the region keep delivering too, so a stage finishes even without you.
+// All numbers are first guesses for tuning.
+export const GREAT_WORKS = {
+  minRank: 4, // Master mason and up may deliver
+  firstDay: 45, // the first work is announced from this day
+  gap: 40, // days between one work finishing and the next being announced
+  payMult: 1.25, // per piece delivered, times the base price
+  npcFinish: 2, // other masons alone would fill a stage in this many times its days
+  shareForCredit: 0.1, // deliver this share of a finished work to count it toward rank 5
+  repDone: 8, // reputation for a work you helped finish (with credit)
+  works: [
+    {
+      id: 'wall', name: 'Town wall', effect: 'Settlers arrive faster', pop: 0.15, bonus: 600,
+      stages: [
+        { name: 'Footings', days: 30, needs: { block: 80, rubble: 60 } },
+        { name: 'Curtain wall', days: 40, needs: { block: 120, goodblock: 30 } },
+        { name: 'Gatehouse', days: 30, needs: { goodblock: 30, goodlintel: 6, goodcolumn: 2 } },
+      ],
+    },
+    {
+      id: 'bridge', name: 'Stone bridge', effect: 'Households use 15% more goods (more trade)', use: 0.15, bonus: 900,
+      stages: [
+        { name: 'Piers', days: 30, needs: { block: 100, goodblock: 40 } },
+        { name: 'Arches', days: 40, needs: { goodblock: 60, goodlintel: 10 } },
+        { name: 'Parapets', days: 30, needs: { goodblock: 30, fineblock: 10, goodstatue: 1 } },
+      ],
+    },
+    {
+      id: 'tower', name: 'Church tower', effect: 'Shops get 15% more walk-in customers', customers: 0.15, bonus: 1400,
+      stages: [
+        { name: 'Base', days: 30, needs: { goodblock: 80, block: 60 } },
+        { name: 'Belfry', days: 40, needs: { fineblock: 30, finecolumn: 4, finelintel: 4 } },
+        { name: 'Spire and saints', days: 40, needs: { fineblock: 20, finestatue: 3 } },
+      ],
+    },
+  ],
 };

@@ -23,9 +23,11 @@ import * as C from './claims.js';
 import * as R from './ranks.js';
 import * as M from './mason.js';
 import * as CM from './commissions.js';
+import * as GW from './greatworks.js';
+import { GREAT_WORKS as GW_DATA } from './data.js';
 import { netWorth } from './ranks.js';
 
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -52,6 +54,7 @@ export function newGame({ trade, seed = Date.now() % 1e9 }) {
     orders: [],
     contracts: [],
     claims: C.makeClaims(),
+    greatWorks: { current: null, next: GW_DATA.firstDay, done: [] },
     log: [],
     stats: { built: 0, builtAtSeasonStart: 0 },
   };
@@ -122,6 +125,7 @@ export function endDay(state) {
   const quarry = playerBusinesses(state).find((b) => TRADES[b.trade].quarry);
   if (quarry) Q.contractsDaily(state, quarry);
   for (const b of playerBusinesses(state)) if (M.isMason(b) && b.crew) CM.commissionsDaily(state, b);
+  GW.greatWorksDaily(state, playerBusinesses(state).find((b) => M.isMason(b)) || null);
   for (const b of businesses) {
     if (b.owner === 'npc' || b.autoSell) sellOutputs(state, b);
     serveCustomers(state, b);
@@ -181,10 +185,10 @@ function npcTakeOrders(state, b) {
 function runTown(state) {
   const town = state.town;
   for (const [g, per10] of Object.entries(CONFIG.townUsePer10Pop)) {
-    marketConsume(state, g, Math.round((town.population / 10) * per10));
+    marketConsume(state, g, Math.round((town.population / 10) * per10 * (1 + GW.worksBonus(state, 'use'))));
   }
   const free = housing(state) - town.population;
-  if (free > 0 && rngNext(state) < CONFIG.popGrowthChance) {
+  if (free > 0 && rngNext(state) < CONFIG.popGrowthChance + GW.worksBonus(state, 'pop')) {
     town.population++;
     if (updateRadius(state)) addLog(state, `The town has grown to ${town.population} people. New land opens up around the edge.`, 'good');
   }
@@ -342,6 +346,10 @@ export function commissionAccept(state, bizId, id) {
 export function commissionDecline(state, bizId, id) {
   const b = ownMason(state, bizId);
   return b ? CM.declineCommission(state, b, id) : noMason;
+}
+export function greatWorkDeliver(state, bizId, good, qty) {
+  const b = ownMason(state, bizId);
+  return b ? GW.deliverGreatWork(state, b, good, qty) : noMason;
 }
 export function masonSupply(state, bizId, good, qty) {
   const b = ownMason(state, bizId);
@@ -574,6 +582,7 @@ export function loadFromJson(json) {
   if (s && s.version === 11) migrateV11(s);
   if (s && s.version === 12) migrateV12(s);
   if (s && s.version === 13) migrateV13(s);
+  if (s && s.version === 14) migrateV14(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -752,6 +761,12 @@ function migrateV13(s) {
   s.version = 14;
 }
 
+// Version 14 had no great works.
+function migrateV14(s) {
+  GW.initGreatWorks(s);
+  s.version = 15;
+}
+
 // Move the shop door along the far left wall.
 export function moveDoor(state, bizId, y) {
   const b = ownBiz(state, bizId);
@@ -784,3 +799,4 @@ export const quarry = {
   mendQuote: Q.mendQuote, shoreQuote: Q.shoreQuote, pitCount,
   sitesOf: Q.sitesOf, siteOf: Q.siteOf, siteCap: Q.siteCap, crewAt: Q.crewAt, onTheRoad: Q.onTheRoad, pumpsAt: Q.pumpsAt, layerMix: Q.layerMix, ownedClaims: Q.ownedClaims,
 };
+export const greatWorks = { stage: GW.currentStage, def: GW.workDef, can: GW.canDeliver, pay: GW.piecePay, bonus: GW.worksBonus, data: GW_DATA };
