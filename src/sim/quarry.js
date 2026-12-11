@@ -175,6 +175,8 @@ export function moraleWord(m) {
 
 export function dailyWage(biz) {
   if (!biz.crew) return biz.workers * CONFIG.wagePerDay;
+  // Masons ask for more as they get better.
+  if (!biz.quarry) return biz.crew.reduce((a, w) => a + QUARRY.pay[biz.pay].wage + MASON.wageByLevel[levelInfo(w).lv], 0);
   return biz.workers * QUARRY.pay[biz.pay].wage;
 }
 
@@ -182,6 +184,8 @@ export function moraleTarget(biz, worker) {
   let t = QUARRY.pay[biz.pay].morale;
   if (biz.restDay) t += QUARRY.restDayMorale;
   if (worker.job === 'dig') t += QUARRY.digMorale;
+  // Skilled masons expect good pay; below it they grumble (and get poached).
+  if (worker.kind === 'mason' && biz.pay !== 'good') t -= MASON.underpaidMorale * levelInfo(worker).lv;
   if (biz.quarry && biz.season) t += QUARRY.seasons[biz.season].morale;
   return clamp(t, 0, 100);
 }

@@ -751,3 +751,52 @@ test('version 11 masons move from shop stations to a yard', () => {
   assert.ok(G.workerSlots(nb) >= nb.workers);
   run(loaded, 3);
 });
+
+test('mason tools wear, can be mended and upgraded; Fine blocks need good tools', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 96 });
+  const b = mine(s);
+  s.player.coin = 3000;
+  b.autoBuy = false;
+  b.plan = { fineblock: 1 };
+  b.stock = { finestone: 4 };
+  G.endDay(s);
+  assert.equal(b.stock.finestone, 4, 'common tools cannot cut Fine');
+  assert.match(b.lastReport.note, /good tools/);
+  assert.ok(G.masonTools(s, b.id, 'good').ok);
+  assert.equal(G.masonTools(s, b.id, 'common').ok, false);
+  G.endDay(s);
+  assert.ok(b.stock.finestone < 4, 'good tools cut Fine');
+  b.plan = { block: 4 };
+  b.stock = { stone: 200 };
+  for (let i = 0; i < 20; i++) { b.stock.stone = 50; G.endDay(s); }
+  assert.ok(b.tools.cond < 100);
+  const slow = G.mason.capacity(b);
+  b.tools.cond = 10;
+  assert.ok(G.mason.capacity(b) <= slow);
+  assert.ok(G.masonMend(s, b.id).ok);
+  assert.equal(b.tools.cond, 100);
+});
+
+test('benches upgrade, skilled masons cost more, and stone deliveries arrive weekly', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 97 });
+  const b = mine(s);
+  s.player.coin = 3000;
+  const bench = b.pit.items.find((i) => i.type === 'bench');
+  const cap = G.mason.capacity(b);
+  assert.ok(G.masonBench(s, b.id, bench.id).ok);
+  assert.equal(bench.tier, 1);
+  assert.ok(G.mason.capacity(b) >= cap);
+  // Wages rise with skill.
+  const w0 = G.quarry.dailyWage(b);
+  b.crew[0].xp = 200;
+  assert.ok(G.quarry.dailyWage(b) > w0);
+  // Deliveries: first load now, then every week end.
+  b.autoBuy = false;
+  b.plan = {};
+  assert.ok(G.masonSupply(s, b.id, 'goodstone', 10).ok);
+  assert.equal(b.stock.goodstone, 10);
+  run(s, 7);
+  assert.equal(b.stock.goodstone - (b.lastReport.used.goodstone || 0) >= 10, true);
+  assert.ok(G.masonSupply(s, b.id, 'goodstone', 0).ok);
+  assert.equal(b.supply.goodstone, undefined);
+});

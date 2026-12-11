@@ -354,5 +354,32 @@ export const MASON = {
   maxSawpits: 2,
   frameCrack: 0.7, // each lifting frame multiplies the crack chance by this
   maxFrames: 2,
+  // Chisels, mallets and saws. Condition wears with every cut; blunt tools work slower and crack more.
+  tools: {
+    wearPerCut: 0.6, // condition lost per cut (times the tier's wear)
+    blunt: 50, // below this, tools start to hurt
+    mendCoinPerPoint: 0.5, // times the tier's mendMult
+    tiers: {
+      common: { name: 'Common tools', cost: 0, speed: 1, crack: 1, wear: 1, mendMult: 1, fine: false },
+      good: { name: 'Good tools', cost: 250, speed: 1.1, crack: 0.8, wear: 0.8, mendMult: 1.5, fine: true },
+      master: { name: "Master's tools", cost: 900, speed: 1.2, crack: 0.6, wear: 0.6, mendMult: 2.5, fine: true },
+    },
+    order: ['common', 'good', 'master'],
+  },
+  // Banker benches can be upgraded. Each tier helps the two masons who work at it.
+  benchTiers: [
+    { name: 'Banker bench', speed: 0, crack: 1 },
+    { name: 'Oak bench', speed: 0.1, crack: 0.9, cost: { coin: 120, beam: 2 } },
+    { name: "Master's bench", speed: 0.2, crack: 0.8, cost: { coin: 350, beam: 4, block: 4 } },
+  ],
+  wageByLevel: [0, 1, 2, 3], // extra coin a day on top of the pay level, by mason level
+  underpaidMorale: 6, // morale lost per level above novice when pay is below Good
+  // Standing stone deliveries from an outside quarry: a weekly fee, then each stone at a fixed price.
+  supply: {
+    goods: ['stone', 'goodstone', 'finestone'],
+    fee: 10, // coin a week per standing order
+    premium: 1.25, // price per stone = base price x this
+    sizes: [5, 10, 20, 30],
+  },
   masonNames: ['Aldo', 'Bertha', 'Cuthbert', 'Edda', 'Fulk', 'Gisla', 'Hamo', 'Isolde', 'Jory', 'Kendra', 'Lambert', 'Maud', 'Osric', 'Petra', 'Rolf', 'Sibyl'],
 };

@@ -24,7 +24,7 @@ import * as R from './ranks.js';
 import * as M from './mason.js';
 import { netWorth } from './ranks.js';
 
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -137,6 +137,7 @@ export function endDay(state) {
       b.weekNet = 0;
     }
     C.claimsWeekly(state, addLog);
+    for (const b of businesses) if (b.owner === 'player' && b.supply) M.masonWeekly(state, b);
   }
   // 7. Prices move.
   updatePrices(state);
@@ -312,6 +313,31 @@ export function quarryAle(state, bizId) {
   const b = ownCrew(state, bizId);
   return b ? Q.standAle(state, b) : noQuarry;
 }
+// ---------- The mason yard ----------
+function ownMason(state, bizId) {
+  const b = ownBiz(state, bizId);
+  return b && M.isMason(b) && b.tools ? b : null;
+}
+const noMason = { ok: false, reason: 'Not your mason yard' };
+export function masonMend(state, bizId) {
+  const b = ownMason(state, bizId);
+  return b ? M.mendMasonTools(state, b) : noMason;
+}
+export function masonTools(state, bizId, tier) {
+  const b = ownMason(state, bizId);
+  const r = b ? M.buyMasonTools(state, b, tier) : noMason;
+  if (r.ok) addLog(state, `You bought ${MASON.tools.tiers[tier].name.toLowerCase()}.`, 'good');
+  return r;
+}
+export function masonBench(state, bizId, itemId) {
+  const b = ownMason(state, bizId);
+  return b ? M.upgradeBench(state, b, itemId) : noMason;
+}
+export function masonSupply(state, bizId, good, qty) {
+  const b = ownMason(state, bizId);
+  return b ? M.setSupply(state, b, good, qty) : noMason;
+}
+
 export function quarryTrain(state, bizId, workerId) {
   const b = ownCrew(state, bizId);
   return b ? Q.trainWorker(state, b, workerId) : noQuarry;
@@ -536,6 +562,7 @@ export function loadFromJson(json) {
   if (s && s.version === 9) migrateV9(s);
   if (s && s.version === 10) migrateV10(s);
   if (s && s.version === 11) migrateV11(s);
+  if (s && s.version === 12) migrateV12(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -693,6 +720,16 @@ function migrateV11(s) {
   s.version = 12;
 }
 
+// Version 12 masons had no tools to wear out and no stone deliveries.
+function migrateV12(s) {
+  for (const b of s.businesses) {
+    if (b.trade !== 'stoneworker') continue;
+    b.tools = b.tools || { cond: 100, tier: 'common' };
+    b.supply = b.supply || {};
+  }
+  s.version = 13;
+}
+
 // Move the shop door along the far left wall.
 export function moveDoor(state, bizId, y) {
   const b = ownBiz(state, bizId);
@@ -715,7 +752,7 @@ export {
 };
 export { netWorth };
 export const ranks = { name: R.rankName, progress: R.rankProgress, buyQuote: R.buyQuote, royalty: R.weeklyRoyalty, topOthers: R.topRankOthers, worth: R.rankWorth };
-export const mason = { value: M.cutValue, capacity: M.masonCapacity, odds: M.yardOdds, labor: M.masonLabor, isMason: M.isMason };
+export const mason = { tier: M.toolTier, wear: M.toolWear, mendQuote: M.mendQuote, benchQuote: M.benchUpgradeQuote, supplyPrice: M.supplyPrice, canFine: M.canCutFine, seatOf: M.seatOf, wage: M.masonWage, value: M.cutValue, capacity: M.masonCapacity, odds: M.yardOdds, labor: M.masonLabor, isMason: M.isMason };
 export const claims = { canBuy: C.canBuyClaim, at: C.claimAt, get: C.getClaim, pitCost: C.pitCost, stoneLeft: C.stoneLeft };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,

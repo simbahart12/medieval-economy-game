@@ -4,7 +4,7 @@
 import { MASON, QUARRY, TRADES, RECIPES, GOODS, goodName } from './data.js';
 import { buyPrice, sellPrice } from './market.js';
 import { rngNext, round1, clamp } from './rng.js';
-import { freeSpace } from './accounts.js';
+import { freeSpace, addCoin, getCoin } from './accounts.js';
 import { pitCount } from './interior.js';
 import { newMiner, levelInfo, moraleMult, moraleTarget, crewLeaves, isRestDay, seasonOf } from './quarry.js';
 
@@ -19,14 +19,143 @@ export function initMason(state, biz) {
   biz.restDay = false;
   biz.lastAle = -99;
   biz.cut = { block: 0, goodblock: 0, fineblock: 0 };
+  biz.tools = { cond: 100, tier: 'common' };
+  biz.supply = {};
   biz.crew = [];
   for (let i = 0; i < biz.workers; i++) biz.crew.push(newMiner(state, i === 0 ? MASON.levels[1].xp : 0, 'mason'));
 }
 
+// ---------- Tools ----------
+
+export function toolTier(biz) {
+  return MASON.tools.tiers[(biz.tools && biz.tools.tier) || 'common'];
+}
+
+// Blunt tools: slower work and more cracks. NPC yards keep their tools in order.
+export function toolWear(biz) {
+  const cond = biz.owner === 'player' && biz.tools ? biz.tools.cond : 100;
+  const b = MASON.tools.blunt;
+  if (cond >= b) return { speed: 1, crack: 1 };
+  return { speed: 0.6 + 0.4 * (cond / b), crack: 1 + (b - cond) / b };
+}
+
+export function mendQuote(biz) {
+  const pts = Math.max(0, 100 - Math.round(biz.tools.cond));
+  return { pts, coin: Math.round(pts * MASON.tools.mendCoinPerPoint * toolTier(biz).mendMult) };
+}
+
+export function mendMasonTools(state, biz) {
+  const q = mendQuote(biz);
+  if (!q.pts) return { ok: false, reason: 'The tools are already sharp' };
+  if (getCoin(state, biz) < q.coin) return { ok: false, reason: `Needs ${q.coin} coin` };
+  addCoin(state, biz, -q.coin, 'Mending tools');
+  biz.tools.cond = 100;
+  return { ok: true, cost: q.coin };
+}
+
+export function buyMasonTools(state, biz, tier) {
+  const T = MASON.tools;
+  const t = T.tiers[tier];
+  if (!t) return { ok: false, reason: 'No such tools' };
+  if (T.order.indexOf(tier) <= T.order.indexOf(biz.tools.tier)) return { ok: false, reason: 'You already have tools this good' };
+  if (getCoin(state, biz) < t.cost) return { ok: false, reason: `Needs ${t.cost} coin` };
+  addCoin(state, biz, -t.cost, `Bought ${t.name.toLowerCase()}`);
+  biz.tools = { cond: 100, tier };
+  return { ok: true, cost: t.cost };
+}
+
+// ---------- Benches ----------
+
+// Seats at the benches, best first: the most skilled masons get the best benches.
+function seats(biz) {
+  const benches = (biz.pit ? biz.pit.items : []).filter((i) => i.type === 'bench').map((i) => i.tier || 0).sort((a, b) => b - a);
+  return benches.flatMap((t) => [t, t]);
+}
+
+export function seatOf(biz) {
+  const s = seats(biz);
+  const order = [...biz.crew].sort((a, b) => b.xp - a.xp);
+  const map = new Map();
+  order.forEach((w, i) => map.set(w.id, s[i] ?? 0));
+  return map;
+}
+
+export function benchUpgradeQuote(state, biz, itemId) {
+  const it = biz.pit && biz.pit.items.find((i) => i.id === itemId && i.type === 'bench');
+  if (!it) return { ok: false, reason: 'No such bench' };
+  const next = MASON.benchTiers[(it.tier || 0) + 1];
+  if (!next) return { ok: false, reason: 'This bench is as good as it gets', item: it };
+  let coin = next.cost.coin;
+  const take = {};
+  for (const [g, q] of Object.entries(next.cost)) {
+    if (g === 'coin') continue;
+    const have = Math.min(q, biz.stock[g] || 0);
+    take[g] = have;
+    coin += (q - have) * buyPrice(state, g);
+    if (q - have > state.market.goods[g].stock) return { ok: false, reason: `The market is short of ${goodName(g)}`, item: it, next };
+  }
+  return { ok: true, item: it, next, coin, take };
+}
+
+export function upgradeBench(state, biz, itemId) {
+  const q = benchUpgradeQuote(state, biz, itemId);
+  if (!q.ok) return q;
+  if (getCoin(state, biz) < q.coin) return { ok: false, reason: `Needs ${q.coin} coin` };
+  for (const [g, n] of Object.entries(q.take)) if (n) biz.stock[g] -= n;
+  for (const [g, n] of Object.entries(q.next.cost)) if (g !== 'coin' && n > q.take[g]) state.market.goods[g].stock -= n - q.take[g];
+  addCoin(state, biz, -q.coin, `Upgraded to ${q.next.name.toLowerCase()}`);
+  q.item.tier = (q.item.tier || 0) + 1;
+  biz.builtValue = (biz.builtValue || 0) + q.coin; // counts toward net worth like furniture
+  return { ok: true, cost: q.coin };
+}
+
+// ---------- Wages ----------
+
+export function masonWage(biz, w) {
+  return QUARRY.pay[biz.pay].wage + MASON.wageByLevel[levelInfo(w).lv];
+}
+
+// ---------- Stone deliveries ----------
+
+export function supplyPrice(good) {
+  return Math.round(GOODS[good].base * MASON.supply.premium);
+}
+
+export function setSupply(state, biz, good, qty) {
+  if (!MASON.supply.goods.includes(good)) return { ok: false, reason: 'No deliveries of that' };
+  if (qty && !MASON.supply.sizes.includes(qty)) return { ok: false, reason: 'Pick one of the load sizes' };
+  biz.supply = biz.supply || {};
+  if (!qty) { delete biz.supply[good]; return { ok: true }; }
+  const first = !biz.supply[good];
+  biz.supply[good] = qty;
+  if (first) deliver(state, biz, good, qty, true); // the first load comes right away
+  return { ok: true };
+}
+
+function deliver(state, biz, good, qty, first = false) {
+  addCoin(state, biz, -MASON.supply.fee, 'Delivery fees');
+  const price = supplyPrice(good);
+  const n = Math.max(0, Math.min(qty, freeSpace(biz), Math.floor(getCoin(state, biz) / price)));
+  if (n > 0) {
+    biz.stock[good] = (biz.stock[good] || 0) + n;
+    addCoin(state, biz, -n * price, `Delivered ${goodName(good)}`);
+  }
+  if (n < qty && biz.owner === 'player') {
+    addLog(state, `${first ? 'First' : 'This week\'s'} ${goodName(good)} delivery: only ${n} of ${qty} taken (${freeSpace(biz) <= 0 ? 'no room in storage' : 'not enough coin'}).`, 'bad');
+  }
+}
+
+// Week end: standing orders arrive.
+export function masonWeekly(state, biz) {
+  for (const [g, q] of Object.entries(biz.supply || {})) deliver(state, biz, g, q);
+}
+
 // One mason's work for a day.
-export function masonLabor(biz, w) {
+export function masonLabor(biz, w, seat = null) {
   if (w.hurt) return 0;
-  return TRADES[biz.trade].laborPerWorker * levelInfo(w).speed * moraleMult(w.morale) * yardSpeed(biz);
+  const tier = seat ?? seatOf(biz).get(w.id) ?? 0;
+  return TRADES[biz.trade].laborPerWorker * levelInfo(w).speed * moraleMult(w.morale) * yardSpeed(biz)
+    * toolTier(biz).speed * toolWear(biz).speed * (1 + MASON.benchTiers[tier].speed);
 }
 
 // Saw pits in the yard speed up all cutting.
@@ -42,12 +171,23 @@ export function masonCapacity(biz) {
 // Odds for a cut of this recipe by this mason.
 export function cutOdds(w, recipe, biz = null) {
   const lv = levelInfo(w);
-  const frames = biz ? pitCount(biz, 'frame', MASON.maxFrames) : 0;
+  let crack = lv.crack * MASON.crackGrade[recipe];
+  let fine = true;
+  if (biz) {
+    const seat = biz.crew ? seatOf(biz).get(w.id) ?? 0 : 0;
+    crack *= Math.pow(MASON.frameCrack, pitCount(biz, 'frame', MASON.maxFrames)) * MASON.benchTiers[seat].crack;
+    if (biz.tools) { crack *= toolTier(biz).crack * toolWear(biz).crack; fine = toolTier(biz).fine || biz.owner !== 'player'; }
+  }
   return {
-    crack: lv.crack * MASON.crackGrade[recipe] * Math.pow(MASON.frameCrack, frames),
+    crack: Math.min(0.9, crack),
     down: DOWN[recipe] ? lv.botch : 0,
-    up: recipe === 'goodblock' ? lv.eye : 0,
+    up: recipe === 'goodblock' && fine ? lv.eye : 0,
   };
+}
+
+// Fine blocks need good tools (NPC yards are assumed to have them).
+export function canCutFine(biz) {
+  return biz.owner !== 'player' || toolTier(biz).fine;
 }
 
 // Expected share of each result across the crew, best mason first (what the plan will see).
@@ -90,12 +230,14 @@ export function runMason(state, biz, note) {
     rep.note = 'Rest day: the yard is quiet';
   } else {
     // Each mason has a day's work. The finest stone goes to the most skilled hands.
-    const hands = biz.crew.filter((w) => !w.hurt).map((w) => ({ w, left: masonLabor(biz, w) }))
+    const seat = seatOf(biz);
+    const hands = biz.crew.filter((w) => !w.hurt).map((w) => ({ w, left: masonLabor(biz, w, seat.get(w.id)) }))
       .sort((a, b) => b.w.xp - a.w.xp);
     let total = Math.round(hands.reduce((a, h) => a + h.left, 0));
     const order = [...t.recipes].sort((a, b) => RECIPES[b].labor - RECIPES[a].labor);
     for (const r of order) {
       const rec = RECIPES[r];
+      if (r === 'fineblock' && biz.plan[r] && !canCutFine(biz)) { rep.note = 'Block (Fine) needs good tools. Buy them on the Cutting tab.'; continue; }
       for (let i = 0; i < (biz.plan[r] || 0); i++) {
         if (total < rec.labor) break;
         const hasInputs = Object.entries(rec.inputs).every(([g, q]) => (biz.stock[g] || 0) >= q);
@@ -125,6 +267,7 @@ export function runMason(state, biz, note) {
           rubble = MASON.rubble[r];
         }
         biz.stock.rubble = (biz.stock.rubble || 0) + rubble;
+        if (biz.owner === 'player' && biz.tools) biz.tools.cond = round1(Math.max(0, biz.tools.cond - MASON.tools.wearPerCut * toolTier(biz).wear));
         note(rep, true, 'rubble', rubble);
       }
     }

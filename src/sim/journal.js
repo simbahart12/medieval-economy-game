@@ -8,6 +8,7 @@ export const ACTIONS = {
   endDay: G.endDay, hire: G.hire, fire: G.fire,
   quarryDig: G.quarryDig, quarryFace: G.quarryFace, quarryJob: G.quarryJob, quarryPay: G.quarryPay,
   quarryRestDay: G.quarryRestDay, quarryMend: G.quarryMend, quarryShore: G.quarryShore, quarryAutoCare: G.quarryAutoCare, quarryAle: G.quarryAle, quarryTrain: G.quarryTrain,
+  masonMend: G.masonMend, masonTools: G.masonTools, masonBench: G.masonBench, masonSupply: G.masonSupply,
   quarrySite: G.quarrySite, claimBuy: G.claimBuy, claimPit: G.claimPit, claimPump: G.claimPump, buyRank: G.buyRank,
   contractAccept: G.contractAccept, contractDecline: G.contractDecline, contractDeliver: G.contractDeliver,
   changePlan: G.changePlan, setFlag: G.setFlag, buy: G.buy, sell: G.sell,
