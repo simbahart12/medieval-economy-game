@@ -3,7 +3,7 @@ import * as G from './sim/game.js';
 import { createView } from './render/view.js';
 import { drawTown, tileAtWorld, townCenterWorld, CUTAWAY_ZOOM } from './render/townView.js';
 import { drawInterior, interiorHit, cellFor, interiorCenterWorld, interiorBounds } from './render/interiorView.js';
-import { headerHtml, panelHtml, tabsHtml, mapInfoHtml, esc } from './ui/panel.js';
+import { headerHtml, panelHtml, tabsHtml, mapInfoHtml, gameMenuHtml, esc } from './ui/panel.js';
 import * as J from './sim/journal.js';
 import { initDevTools } from './ui/devtools.js';
 
@@ -364,7 +364,15 @@ const actions = {
     };
     input.click();
   },
+  menu() {
+    $('#menuBox').innerHTML = gameMenuHtml();
+    $('#gameMenu').hidden = false;
+  },
+  menuClose() {
+    $('#gameMenu').hidden = true;
+  },
   newGame() {
+    $('#gameMenu').hidden = true;
     if (app.state) save(); // keep anything done today, so Continue picks up right here
     showStart();
   },
@@ -387,7 +395,12 @@ document.addEventListener('change', (e) => {
   if (el.dataset && el.dataset.act === 'qSite') result(act('quarrySite', quarryBiz().id, Number(el.dataset.w), el.value || null));
   if (el.dataset && el.dataset.act === 'qRest') result(act('quarryRestDay', focusBiz().id, el.checked));
 });
+// Clicking the dark backdrop, Escape, or opening a dev screen closes the menu.
+$('#gameMenu').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget || e.target.closest('[data-dev], [data-act="importSave"], [data-act="exportSave"]')) $('#gameMenu').hidden = true;
+});
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#gameMenu').hidden) { $('#gameMenu').hidden = true; return; }
   if (!app.state || e.target.closest('input, select, textarea') || document.querySelector('.overlay:not([hidden])')) return;
   if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); actions.endDay(); }
   if (e.key === 'r' || e.key === 'R') rotate();

@@ -23,7 +23,7 @@ export function headerHtml(app) {
     <div class="stat"><span class="lbl">Coin</span><b class="${coinCls}">${fmt(s.player.coin)}</b></div>
     <div class="stat hide-sm"><span class="lbl">Net worth</span><b>${fmt(G.netWorth(s))}</b></div>
     <div class="stat hide-sm"><span class="lbl">Town</span><b>${s.town.population} people</b></div>
-    <button class="menu-btn" data-act="newGame" title="Main menu" aria-label="Main menu">☰<span class="menu-word"> Menu</span></button>
+    <button class="menu-btn" data-act="menu" title="Main menu" aria-label="Main menu">☰<span class="menu-word"> Menu</span></button>
     <button class="report-btn" data-dev="openReport" title="Report a bug or suggest an idea" aria-label="Report a bug or idea">Report</button>
     <button class="primary" data-act="endDay" ${s.player.gameOver ? 'disabled' : ''} title="Space">End day</button>`;
 }
@@ -76,7 +76,6 @@ export function panelHtml(app) {
   parts.push(tab(noticeCard(app), 'orders'));
   parts.push(tab(townCard(app), 'town'));
   parts.push(tab(logCard(app), 'town'));
-  parts.push(tab(gameCard(app), 'town'));
   return parts.join('');
 }
 
@@ -582,10 +581,13 @@ function logCard(app) {
   return `<section class="card"><h2>Town news</h2><ul class="log">${app.state.log.slice(0, 12).map((l) => `<li class="${l.kind}"><span class="muted">Day ${l.day}</span> ${esc(l.text)}</li>`).join('')}</ul></section>`;
 }
 
-function gameCard() {
-  return `<section class="card"><h2>Game</h2><p class="muted">The game saves in this browser at the end of every day and when you go to the main menu.</p>
-    <div class="row wrap">${globalThis.NO_DOWNLOADS ? '' : '<button data-act="exportSave">Download save</button>'}<button data-act="importSave">Load save file</button><button data-act="newGame">Main menu</button></div>
-    <div class="row wrap"><button data-dev="openReport">Report a bug or idea</button><button data-dev="openDev">Dev tools</button></div></section>`;
+// The game menu: opened from the Menu button in the top bar.
+export function gameMenuHtml() {
+  return `<div class="row"><h1>Menu</h1><button class="close" data-act="menuClose" aria-label="Close">×</button></div>
+    <p class="muted">The game saves in this browser at the end of every day and when you go to the main menu.</p>
+    <button class="primary" data-act="menuClose">Back to the game</button>
+    <div class="row wrap"><button data-act="newGame">Main menu</button>${globalThis.NO_DOWNLOADS ? '' : '<button data-act="exportSave">Download save</button>'}<button data-act="importSave">Load save file</button></div>
+    <div class="row wrap"><button data-dev="openReport">Report a bug or idea</button><button data-dev="openDev">Dev tools</button></div>`;
 }
 
 function expandCard(app, biz) {
