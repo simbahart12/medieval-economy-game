@@ -241,7 +241,7 @@ select.qual { margin-left: 4px; padding: 2px 4px; }
 .dev-past { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .dev-hidden { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
 @media (max-width: 760px) {
-  header#top .report-btn { padding: 8px 10px; font-size: 14px; }
+  header#top .report-btn, header#top .menu-btn { padding: 8px 10px; font-size: 14px; }
 }
 .badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: #e0a526; color: #1b1712; font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; vertical-align: middle; }
 .order.new { background: rgba(224, 165, 38, 0.12); }
@@ -268,3 +268,9 @@ select.qual { margin-left: 4px; padding: 2px 4px; }
 .map-info .card h2 { padding-right: 28px; }
 .map-info .close { position: absolute; top: 6px; right: 6px; padding: 0 8px; font-size: 18px; line-height: 1.4; background: none; border: 0; color: var(--muted); }
 .map-info .close:hover { color: var(--text); }
+header#top button { white-space: nowrap; }
+@media (max-width: 440px) {
+  header#top .menu-word { display: none; }
+  header#top button { padding: 8px 10px; }
+  header#top { gap: 8px; }
+}

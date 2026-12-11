@@ -23,6 +23,7 @@ export function headerHtml(app) {
     <div class="stat"><span class="lbl">Coin</span><b class="${coinCls}">${fmt(s.player.coin)}</b></div>
     <div class="stat hide-sm"><span class="lbl">Net worth</span><b>${fmt(G.netWorth(s))}</b></div>
     <div class="stat hide-sm"><span class="lbl">Town</span><b>${s.town.population} people</b></div>
+    <button class="menu-btn" data-act="newGame" title="Main menu" aria-label="Main menu">☰<span class="menu-word"> Menu</span></button>
     <button class="report-btn" data-dev="openReport" title="Report a bug or suggest an idea" aria-label="Report a bug or idea">Report</button>
     <button class="primary" data-act="endDay" ${s.player.gameOver ? 'disabled' : ''} title="Space">End day</button>`;
 }
