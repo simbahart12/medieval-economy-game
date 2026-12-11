@@ -582,8 +582,8 @@ function logCard(app) {
 }
 
 function gameCard() {
-  return `<section class="card"><h2>Game</h2><p class="muted">The game saves in this browser at the end of every day.</p>
-    <div class="row wrap">${globalThis.NO_DOWNLOADS ? '' : '<button data-act="exportSave">Download save</button>'}<button data-act="importSave">Load save file</button><button data-act="newGame">New game</button></div>
+  return `<section class="card"><h2>Game</h2><p class="muted">The game saves in this browser at the end of every day and when you go to the main menu.</p>
+    <div class="row wrap">${globalThis.NO_DOWNLOADS ? '' : '<button data-act="exportSave">Download save</button>'}<button data-act="importSave">Load save file</button><button data-act="newGame">Main menu</button></div>
     <div class="row wrap"><button data-dev="openReport">Report a bug or idea</button><button data-dev="openDev">Dev tools</button></div></section>`;
 }
 

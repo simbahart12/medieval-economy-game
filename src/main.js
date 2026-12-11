@@ -365,6 +365,7 @@ const actions = {
     input.click();
   },
   newGame() {
+    if (app.state) save(); // keep anything done today, so Continue picks up right here
     showStart();
   },
 };
