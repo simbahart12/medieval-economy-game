@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medieval Economy Game</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top"><div class="brand">Medieval Economy Game</div></header>
+<main>
+  <div id="stage">
+    <canvas id="map" aria-label="Town map"></canvas>
+    <div id="sceneLabel" class="scene-label"></div>
+    <div class="zoom"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button></div>
+    <div id="tip" class="tip" hidden></div>
+    <div id="mapInfo" class="map-info" hidden></div>
+  </div>
+  <div id="panel">
+    <nav id="tabs" class="tabbar" aria-label="Panel sections"></nav>
+    <aside id="side"></aside>
+  </div>
+</main>
+<div id="toasts"></div>
+<div id="start" class="overlay" hidden>
+  <div class="start-box">
+    <h1>Medieval Economy Game</h1>
+    <p>Pick your seat in the town's building chain. Every other seat is run by townsfolk. Stone and wood go in, new buildings come out, and the town grows.</p>
+    <button id="continue" class="primary" hidden></button>
+    <div id="roles" class="roles"></div>
+    <p class="muted">Prototype: placeholder art, five roles, daily turns.</p>
+  </div>
+</div>
+<div id="gameMenu" class="overlay" hidden role="dialog" aria-label="Menu"><div class="start-box dev-box" id="menuBox"></div></div>
+<div id="report" class="overlay" hidden role="dialog" aria-label="Report a bug or idea"><div class="start-box dev-box" id="reportBox"></div></div>
+<div id="devtools" class="overlay" hidden role="dialog" aria-label="Dev tools"><div class="start-box dev-box" id="devBox"></div></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
