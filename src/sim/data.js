@@ -20,23 +20,58 @@ export const GOODS = {
   beam: { name: 'Beams', short: 'Beams', base: 12, target: 30 },
   door: { name: 'Doors and shutters', short: 'Doors', base: 25, target: 10 },
 };
+// Carved stone products. Each comes in three grades, cut from blocks of that grade,
+// and each needs its own station in the mason's yard. Rough ones trade at the market;
+// Good and Fine ones sell at the mason's shop. Prices are first guesses.
+export const PRODUCTS = {
+  lintel: { name: 'Lintel', blocks: 2, labor: 2, base: [40, 90, 190], target: 10, station: 'trestle' },
+  hearth: { name: 'Hearthstone', blocks: 1, labor: 2, base: [22, 48, 100], target: 10, station: 'slab' },
+  grave: { name: 'Gravestone', blocks: 1, labor: 3, base: [26, 55, 115], target: 6, station: 'letterbench' },
+  millstone: { name: 'Millstone', blocks: 3, labor: 4, base: [60, 130, 270], target: 4, station: 'millframe' },
+  column: { name: 'Column', blocks: 4, labor: 5, base: [80, 170, 350], target: 4, station: 'lathe' },
+  statue: { name: 'Statue', blocks: 5, labor: 8, base: [110, 240, 520], target: 3, station: 'stand' },
+};
+export const GRADES = ['Rough', 'Good', 'Fine'];
+export const BLOCK_OF = { Rough: 'block', Good: 'goodblock', Fine: 'fineblock' };
+// Good id for a product at a grade: lintel, goodlintel, finelintel.
+export function productId(p, grade) {
+  return grade === 'Rough' ? p : `${grade.toLowerCase()}${p}`;
+}
+for (const [p, d] of Object.entries(PRODUCTS)) {
+  GRADES.forEach((grade, i) => {
+    const label = `${d.name} (${grade})`;
+    GOODS[productId(p, grade)] = { name: label, short: label, resource: d.name, quality: grade, base: d.base[i], target: Math.max(2, Math.round(d.target / (i + 1))), shopOnly: i > 0, product: p };
+  });
+}
+
 // How a good reads inside a sentence: graded goods keep "Stone (Good)", others go lower case.
 export function goodName(id) {
   return GOODS[id].quality ? GOODS[id].short : GOODS[id].short.toLowerCase();
 }
-export const GOOD_ORDER = ['stone', 'goodstone', 'finestone', 'log', 'block', 'goodblock', 'fineblock', 'rubble', 'plank', 'beam', 'door'];
+export const GOOD_ORDER = ['stone', 'goodstone', 'finestone', 'log', 'block', 'goodblock', 'fineblock', 'rubble', 'plank', 'beam', 'door',
+  ...Object.keys(PRODUCTS).flatMap((p) => GRADES.map((g) => productId(p, g)))];
 
 // labor = worker-labor points one batch takes.
 export const RECIPES = {
   // Mason cuts: the stone's grade sets the block's grade. Skill decides how many crack
   // and whether a Good or Fine cut comes out a grade off (see MASON).
-  block: { name: 'Cut Block (Rough)', inputs: { stone: 2 }, outputs: { block: 1 }, labor: 1 },
-  goodblock: { name: 'Cut Block (Good)', inputs: { goodstone: 2 }, outputs: { goodblock: 1 }, labor: 2 },
-  fineblock: { name: 'Cut Block (Fine)', inputs: { finestone: 2 }, outputs: { fineblock: 1 }, labor: 3 },
+  block: { name: 'Cut Block (Rough)', inputs: { stone: 2 }, outputs: { block: 1 }, labor: 1, grade: 'Rough' },
+  goodblock: { name: 'Cut Block (Good)', inputs: { goodstone: 2 }, outputs: { goodblock: 1 }, labor: 2, grade: 'Good' },
+  fineblock: { name: 'Cut Block (Fine)', inputs: { finestone: 2 }, outputs: { fineblock: 1 }, labor: 3, grade: 'Fine' },
   plank: { name: 'Planks (2)', inputs: { log: 1 }, outputs: { plank: 2 }, labor: 2 },
   beam: { name: 'Beam', inputs: { log: 2 }, outputs: { beam: 1 }, labor: 2 },
   door: { name: 'Door or shutter', inputs: { plank: 4 }, outputs: { door: 1 }, labor: 2 },
 };
+
+// Carving: a product of a grade from blocks of the same grade. Finer grades take longer.
+export const CARVE_RECIPES = [];
+for (const [p, d] of Object.entries(PRODUCTS)) {
+  GRADES.forEach((grade, i) => {
+    const id = productId(p, grade);
+    RECIPES[id] = { name: `Carve ${d.name} (${grade})`, inputs: { [BLOCK_OF[grade]]: d.blocks }, outputs: { [id]: 1 }, labor: Math.round(d.labor * (1 + 0.5 * i)), grade, product: p };
+    CARVE_RECIPES.push(id);
+  });
+}
 
 // The five playable roles of the first slice.
 // kind: extract (makes goods from land), craft (turns goods into goods), build (fills building orders).
@@ -52,8 +87,8 @@ export const TRADES = {
     blurb: 'Fell trees and sell logs to the woodworkers.',
   },
   stoneworker: {
-    name: 'Stoneworker', site: 'Mason yard', kind: 'craft', recipes: ['block', 'goodblock', 'fineblock'], laborPerWorker: 2,
-    outputs: ['block', 'goodblock', 'fineblock', 'rubble'], startWorkers: 2, yard: [4, 3], defaultPlan: { block: 4 }, baseStorage: 30, stationName: "Mason's bench",
+    name: 'Stoneworker', site: 'Mason yard', kind: 'craft', recipes: ['block', 'goodblock', 'fineblock', ...CARVE_RECIPES], laborPerWorker: 2,
+    outputs: ['block', 'goodblock', 'fineblock', 'rubble', ...CARVE_RECIPES], startWorkers: 2, yard: [4, 3], defaultPlan: { block: 4 }, baseStorage: 30, stationName: "Mason's bench",
     blurb: 'Buy stone and cut it into blocks. Better stone and better masons make better blocks; offcuts become rubble.',
   },
   woodworker: {
@@ -106,13 +141,22 @@ export const INTERIOR_ITEMS = {
   bench: { name: 'Banker bench', w: 2, h: 1, yard: true, slots: 2, cost: { plank: 4, block: 2 }, info: '+2 mason places' },
   sawpit: { name: 'Saw pit', w: 2, h: 1, yard: true, cost: { beam: 2, plank: 4 }, info: '+15% cutting work' },
   frame: { name: 'Lifting frame', w: 1, h: 1, yard: true, cost: { beam: 3, plank: 2 }, info: 'fewer cracks at benches next to it' },
+  // Carving stations, one per product. Each lets the yard carve up to 2 of that product a day.
+  trestle: { name: 'Lintel trestle', w: 2, h: 1, yard: true, carves: 'lintel', cost: { beam: 2, plank: 4 }, info: 'carve lintels' },
+  slab: { name: 'Dressing slab', w: 1, h: 1, yard: true, carves: 'hearth', cost: { block: 2, plank: 2 }, info: 'carve hearthstones' },
+  letterbench: { name: 'Lettering bench', w: 2, h: 1, yard: true, carves: 'grave', cost: { plank: 6, block: 1 }, info: 'carve gravestones' },
+  millframe: { name: 'Millstone frame', w: 2, h: 2, yard: true, carves: 'millstone', cost: { beam: 4, plank: 6 }, info: 'carve millstones' },
+  lathe: { name: 'Column lathe', w: 2, h: 1, yard: true, carves: 'column', cost: { beam: 5, plank: 4, door: 1 }, info: 'turn columns' },
+  stand: { name: "Sculptor's stand", w: 1, h: 1, yard: true, carves: 'statue', cost: { beam: 3, block: 3 }, info: 'carve statues' },
+  plinth: { name: 'Display plinth', w: 1, h: 1, appeal: 6, cost: { block: 2 }, info: '+6 appeal, shows off carved work' },
   stack: { name: 'Stone stack', w: 2, h: 1, yard: true, storage: 60, cost: { beam: 2, plank: 4 }, info: '+60 storage, +10% work at benches next to it' },
 };
 export const INTERIOR_ORDER = ['station', 'chest', 'rack', 'shelf', 'counter', 'sign'];
 // A quarry's building has no work stations: the pit sets the crew size.
 export const QUARRY_FLOOR_ORDER = ['chest', 'rack', 'shelf', 'counter', 'sign'];
+export const MASON_FLOOR_ORDER = ['chest', 'rack', 'shelf', 'plinth', 'counter', 'sign'];
 export const PIT_ORDER = ['winch', 'sorter', 'shed', 'pump'];
-export const YARD_ORDER = ['bench', 'sawpit', 'frame', 'stack'];
+export const YARD_ORDER = ['bench', 'sawpit', 'frame', 'stack', 'trestle', 'slab', 'letterbench', 'millframe', 'lathe', 'stand'];
 
 // Making a building's floor or a quarry pit bigger, one strip of tiles at a time.
 // Each strip is an order for a builder: materials per tile, plus build days.
@@ -127,7 +171,7 @@ export const CUSTOMERS = {
   perFloorTile: 0.08, // customers a day for each tile of shop floor
   buys: [1, 3], // units each customer wants
   wants: { goodstone: 0.7, finestone: 0.3 }, // what they come for (quarry shops)
-  wantsBy: { stoneworker: { goodblock: 0.7, fineblock: 0.3 } }, // other shops
+  wantsBy: { stoneworker: { goodblock: 0.3, fineblock: 0.1, goodhearth: 0.12, goodgrave: 0.12, goodlintel: 0.1, finehearth: 0.04, finegrave: 0.05, goodmillstone: 0.04, goodcolumn: 0.04, finelintel: 0.03, finecolumn: 0.02, goodstatue: 0.02, finestatue: 0.01, finemillstone: 0.01 } }, // other shops
 };
 
 // How a shop's layout draws customers. Customers come in at the door and need
@@ -171,7 +215,7 @@ export const CONFIG = {
   townhouseMinPop: 30,
   townhouseChance: 0.35,
   popGrowthChance: 0.5, // chance per day a settler arrives when homes are free
-  townUsePer10Pop: { stone: 1, log: 1, block: 1, plank: 1, rubble: 2 }, // daily household use (shop customers buy the better stone)
+  townUsePer10Pop: { stone: 1, log: 1, block: 1, plank: 1, rubble: 2, lintel: 0.2, hearth: 0.2, grave: 0.1, millstone: 0.05, column: 0.05, statue: 0.03 }, // daily household use (shop customers buy the better stone)
   marketSpread: 0.9, // sellers get this share of the market price
   priceElasticity: 0.6,
   priceMin: 0.4,
@@ -348,8 +392,32 @@ export const MASON = {
     { name: 'Skilled', xp: 60, speed: 1.3, crack: 0.04, botch: 0.03, eye: 0.06 },
     { name: 'Master', xp: 140, speed: 1.5, crack: 0.015, botch: 0, eye: 0.12 },
   ],
-  crackGrade: { block: 1, goodblock: 1.3, fineblock: 1.6 }, // finer work cracks more often
-  rubble: { block: 1, goodblock: 2, fineblock: 3 }, // offcuts per good cut; a crack turns all the stone to this much rubble each
+  crackGrade: { Rough: 1, Good: 1.3, Fine: 1.6 }, // finer work cracks more often
+  rubble: { Rough: 1, Good: 2, Fine: 3 }, // offcuts per good cut; a crack turns each stone or block used to this much rubble
+  perStation: 2, // carvings of one product a day per station
+  // Commissions: custom carved pieces by a deadline, paid well over the shop price.
+  commissions: {
+    offerChance: 0.15, // a day
+    offerDays: 5, // an offer waits this long for an answer
+    maxOffers: 2,
+    maxActive: 3,
+    days: [10, 21], // time to finish
+    payMult: 1.5, // times the base price
+    roughShare: 0.2,
+    fineShare: 0.3, // share of Fine requests once reputation is high enough
+    fineRep: 30,
+    repDone: 3,
+    repFail: 6,
+    clients: [
+      { name: 'The Ashby family', note: 'a gravestone for their grandmother', goods: ['grave'] },
+      { name: 'A cloth merchant', note: 'a new fireplace', goods: ['hearth', 'lintel'] },
+      { name: 'The miller', note: 'a new pair of millstones', goods: ['millstone'] },
+      { name: 'The innkeeper', note: 'a grand front door', goods: ['lintel', 'column'] },
+      { name: 'Brother Anselm', note: 'chapel repairs', goods: ['column', 'lintel', 'statue', 'grave'], minRep: 20 },
+      { name: 'The town council', note: 'a fountain for the square', goods: ['statue', 'column'], minRep: 40 },
+      { name: "The lord's steward", note: 'the manor hall', goods: ['lintel', 'column', 'statue', 'hearth'], minRep: 55 },
+    ],
+  },
   sawpitBonus: 0.15, // extra cutting work per saw pit
   maxSawpits: 2,
   // Yard layout: what stands right next to a bench (touching, diagonals count) helps the two masons there.

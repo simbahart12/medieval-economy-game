@@ -1,14 +1,31 @@
 // The mason yard: a crew of masons cuts stone into graded blocks.
 // Skill decides how fast they work, how often a cut cracks into rubble, and whether
 // a Good or Fine cut comes out a grade off. Pure rules on the state object.
-import { MASON, QUARRY, TRADES, RECIPES, GOODS, goodName } from './data.js';
+import { MASON, QUARRY, TRADES, RECIPES, GOODS, INTERIOR_ITEMS, GRADES, BLOCK_OF, productId, goodName } from './data.js';
 import { buyPrice, sellPrice } from './market.js';
 import { rngNext, round1, clamp } from './rng.js';
 import { freeSpace, addCoin, getCoin } from './accounts.js';
 import { pitCount, itemCells } from './interior.js';
 import { newMiner, levelInfo, moraleMult, moraleTarget, crewLeaves, isRestDay, seasonOf } from './quarry.js';
 
-const DOWN = { fineblock: 'goodblock', goodblock: 'block' };
+// The same good one grade lower or higher (blocks and carved products).
+function shift(good, by) {
+  const g = GOODS[good];
+  const grade = GRADES[GRADES.indexOf(g.quality) + by];
+  if (!grade) return null;
+  return g.product ? productId(g.product, grade) : BLOCK_OF[grade];
+}
+
+// Carving stations in the yard, by product.
+export function stationsFor(biz, product) {
+  return (biz.pit ? biz.pit.items : []).filter((i) => INTERIOR_ITEMS[i.type].carves === product).length;
+}
+
+// How many of this recipe the yard can do in a day (carvings are limited by stations).
+export function recipeCap(biz, recipe) {
+  const rec = RECIPES[recipe];
+  return rec.product ? stationsFor(biz, rec.product) * MASON.perStation : Infinity;
+}
 
 export function isMason(biz) {
   return biz.trade === 'stoneworker';
@@ -21,6 +38,7 @@ export function initMason(state, biz) {
   biz.cut = { block: 0, goodblock: 0, fineblock: 0 };
   biz.tools = { cond: 100, tier: 'common' };
   biz.supply = {};
+  biz.commissions = [];
   biz.crew = [];
   for (let i = 0; i < biz.workers; i++) biz.crew.push(newMiner(state, i === 0 ? MASON.levels[1].xp : 0, 'mason'));
 }
@@ -180,7 +198,8 @@ export function masonCapacity(biz) {
 // Odds for a cut of this recipe by this mason.
 export function cutOdds(w, recipe, biz = null) {
   const lv = levelInfo(w);
-  let crack = lv.crack * MASON.crackGrade[recipe];
+  const grade = RECIPES[recipe].grade;
+  let crack = lv.crack * MASON.crackGrade[grade];
   let fine = true;
   if (biz) {
     const seat = (biz.crew && seatOf(biz).get(w.id)) || NO_SEAT;
@@ -189,8 +208,8 @@ export function cutOdds(w, recipe, biz = null) {
   }
   return {
     crack: Math.min(0.9, crack),
-    down: DOWN[recipe] ? lv.botch : 0,
-    up: recipe === 'goodblock' && fine ? lv.eye : 0,
+    down: grade !== 'Rough' ? lv.botch : 0,
+    up: grade === 'Good' && fine ? lv.eye : 0,
   };
 }
 
@@ -217,9 +236,10 @@ export function cutValue(state, biz, recipe) {
   const out = Object.keys(rec.outputs)[0];
   const ok = 1 - o.crack;
   let value = ok * (1 - o.down - o.up) * worth(out);
-  if (o.down) value += ok * o.down * worth(DOWN[out]);
-  if (o.up) value += ok * o.up * worth('fineblock');
-  value += (ok * MASON.rubble[recipe] + o.crack * inQty * MASON.rubble[recipe]) * worth('rubble');
+  const rub = MASON.rubble[rec.grade];
+  if (o.down) value += ok * o.down * worth(shift(out, -1));
+  if (o.up) value += ok * o.up * worth(shift(out, 1));
+  value += (ok * rub + o.crack * inQty * rub) * worth('rubble');
   return { cost, value, profit: value - cost };
 }
 
@@ -244,15 +264,19 @@ export function runMason(state, biz, note) {
       .sort((a, b) => b.w.xp - a.w.xp);
     let total = Math.round(hands.reduce((a, h) => a + h.left, 0));
     const order = [...t.recipes].sort((a, b) => RECIPES[b].labor - RECIPES[a].labor);
+    const carved = {};
     for (const r of order) {
       const rec = RECIPES[r];
-      if (r === 'fineblock' && biz.plan[r] && !canCutFine(biz)) { rep.note = 'Block (Fine) needs good tools. Buy them on the Cutting tab.'; continue; }
+      if (rec.grade === 'Fine' && biz.plan[r] && !canCutFine(biz)) { rep.note = 'Fine work needs good tools. Buy them on the Tools tab.'; continue; }
+      if (biz.plan[r] && !recipeCap(biz, r)) { rep.note = `${GOODS[r].resource} needs a ${INTERIOR_ITEMS[Object.keys(INTERIOR_ITEMS).find((k) => INTERIOR_ITEMS[k].carves === rec.product)].name.toLowerCase()} in the yard.`; continue; }
+      const rub = MASON.rubble[rec.grade];
       for (let i = 0; i < (biz.plan[r] || 0); i++) {
+        if (rec.product && (carved[rec.product] || 0) >= recipeCap(biz, r)) break;
         if (total < rec.labor) break;
         const hasInputs = Object.entries(rec.inputs).every(([g, q]) => (biz.stock[g] || 0) >= q);
         if (!hasInputs) { rep.note = `Ran out of ${goodName(Object.keys(rec.inputs)[0])}`; break; }
         const inQty = Object.values(rec.inputs).reduce((a, b) => a + b, 0);
-        const worst = Math.max(1 + MASON.rubble[r], inQty * MASON.rubble[r]) - inQty;
+        const worst = Math.max(1 + rub, inQty * rub) - inQty;
         if (worst > freeSpace(biz)) { rep.note = 'Storage full'; break; }
         // The cutter is the most skilled mason with work left; the others help finish the job.
         const cutter = hands.find((h) => h.left > 0) || hands[0];
@@ -260,20 +284,21 @@ export function runMason(state, biz, note) {
         total -= need;
         for (const h of hands) { const k = Math.min(h.left, need); h.left -= k; need -= k; if (need <= 0) break; }
         for (const [g, q] of Object.entries(rec.inputs)) { biz.stock[g] -= q; note(rep, false, g, q); }
+        if (rec.product) carved[rec.product] = (carved[rec.product] || 0) + 1;
         const odds = cutOdds(cutter.w, r, biz);
         const roll = rngNext(state);
         let rubble;
         if (roll < odds.crack) {
-          rubble = inQty * MASON.rubble[r];
+          rubble = inQty * rub;
           rep.cracked++;
         } else {
           let out = Object.keys(rec.outputs)[0];
           const g2 = rngNext(state);
-          if (g2 < odds.down) { out = DOWN[out]; rep.botched++; } else if (g2 < odds.down + odds.up) { out = 'fineblock'; rep.better++; }
+          if (g2 < odds.down) { out = shift(out, -1); rep.botched++; } else if (g2 < odds.down + odds.up) { out = shift(out, 1); rep.better++; }
           biz.stock[out] = (biz.stock[out] || 0) + 1;
           note(rep, true, out, 1);
           biz.cut[out] = (biz.cut[out] || 0) + 1;
-          rubble = MASON.rubble[r];
+          rubble = rub;
         }
         biz.stock.rubble = (biz.stock.rubble || 0) + rubble;
         if (biz.owner === 'player' && biz.tools) biz.tools.cond = round1(Math.max(0, biz.tools.cond - MASON.tools.wearPerCut * toolTier(biz).wear));

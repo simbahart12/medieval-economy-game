@@ -824,3 +824,51 @@ test('yard layout: a stone stack next to a bench speeds it up, a frame next to i
   assert.ok(G.placeInteriorItem(s, b.id, 'frame', ...spot('frame')).ok);
   assert.ok(G.mason.odds(b, 'block').crack < crack);
 });
+
+test('carved products need their station, come in grades, and use blocks of that grade', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 99 });
+  const b = mine(s);
+  s.player.coin = 3000;
+  b.autoBuy = false;
+  b.autoSell = false;
+  assert.ok(G.GOODS.goodlintel && G.GOODS.finestatue && G.GOODS.hearth);
+  assert.equal(G.GOODS.lintel.shopOnly, false);
+  assert.equal(G.GOODS.goodlintel.shopOnly, true);
+  b.plan = { hearth: 1 };
+  b.stock = { block: 5 };
+  G.endDay(s);
+  assert.equal(b.stock.block, 5, 'no slab, no hearthstones');
+  assert.match(b.lastReport.note, /dressing slab/);
+  const free = (type) => { for (let y = 0; y < b.pit.h; y++) for (let x = 0; x < b.pit.w; x++) if (G.canPlaceItem(b.pit, type, x, y, 0)) return [x, y]; return null; };
+  assert.ok(G.placeInteriorItem(s, b.id, 'slab', ...free('slab')).ok);
+  b.plan = { hearth: 4 };
+  const before = b.stock.block;
+  G.endDay(s);
+  assert.equal(b.stock.block, before - 2, 'one slab carves 2 a day');
+  assert.ok((b.lastReport.made.hearth || 0) + (b.lastReport.cracked || 0) === 2);
+});
+
+test('commissions are offered, accepted, delivered from stock and paid', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 100 });
+  const b = mine(s);
+  b.autoSell = false;
+  let tries = 0;
+  while (!b.commissions.some((c) => c.status === 'offered') && tries++ < 200) G.endDay(s);
+  const c = b.commissions.find((x) => x.status === 'offered');
+  assert.ok(c, 'an offer came in');
+  assert.ok(G.commissionAccept(s, b.id, c.id).ok);
+  assert.equal(G.mason.reserve(b)[c.good], c.qty);
+  b.stock[c.good] = c.qty;
+  const coin = s.player.coin;
+  const rep = s.player.reputation;
+  G.endDay(s);
+  assert.equal(c.status, 'done');
+  assert.ok(s.player.coin > coin);
+  assert.ok(s.player.reputation > rep);
+  // A missed deadline fails.
+  const d = { id: 999, client: 'X', note: 'y', good: 'grave', qty: 1, pay: 10, days: 1, status: 'active', offeredDay: s.day, due: s.day - 1 };
+  b.commissions.push(d);
+  b.stock.grave = 0;
+  G.endDay(s);
+  assert.equal(d.status, 'failed');
+});

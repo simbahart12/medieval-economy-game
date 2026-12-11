@@ -5,7 +5,8 @@ import { rngNext, rngInt } from './rng.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool } from './accounts.js';
 import { marketBuy, marketSell, buyPrice, sellPrice } from './market.js';
 import { initQuarry, runQuarry, addWorker, removeWorker, npcQuarry, contractReserve, season } from './quarry.js';
-import { initMason, runMason, masonCapacity, isMason } from './mason.js';
+import { initMason, runMason, masonCapacity, isMason, recipeCap } from './mason.js';
+import { commissionReserve } from './commissions.js';
 
 export function newId(state) {
   return state.nextId++;
@@ -147,7 +148,7 @@ export function autoBuyInputs(state, biz) {
 
 export function sellOutputs(state, biz) {
   // A player quarry holds back stone promised to contracts.
-  const hold = biz.owner === 'player' && TRADES[biz.trade].quarry ? contractReserve(state) : {};
+  const hold = biz.owner === 'player' && TRADES[biz.trade].quarry ? contractReserve(state) : biz.commissions ? commissionReserve(biz) : {};
   for (const g of TRADES[biz.trade].outputs) {
     if (GOODS[g].shopOnly) continue; // only customers at the shop buy these
     const n = (biz.stock[g] || 0) - (hold[g] || 0);
@@ -170,7 +171,7 @@ export function customersExpected(biz, state = null) {
 // Customers come in, buy the shop-only goods they want at the full price, and leave.
 export function serveCustomers(state, biz) {
   if (!hasShop(biz)) return;
-  const hold = biz.owner === 'player' && TRADES[biz.trade].quarry ? contractReserve(state) : {};
+  const hold = biz.owner === 'player' && TRADES[biz.trade].quarry ? contractReserve(state) : biz.commissions ? commissionReserve(biz) : {};
   const e = customersExpected(biz, state);
   const came = Math.floor(e) + (rngNext(state) < e - Math.floor(e) ? 1 : 0);
   const wants = Object.entries((CUSTOMERS.wantsBy || {})[biz.trade] || CUSTOMERS.wants);
@@ -212,6 +213,7 @@ export function npcCraftPlan(state, biz) {
   const scores = {};
   for (const r of t.recipes) {
     const rec = RECIPES[r];
+    if (rec.product && isMason(biz) && !recipeCap(biz, r)) continue; // no station for it
     let outVal = 0;
     let inCost = 0;
     for (const [g, q] of Object.entries(rec.outputs)) outVal += q * sellPrice(state, g, biz);

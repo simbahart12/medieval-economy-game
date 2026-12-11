@@ -60,11 +60,17 @@ export function panelHtml(app) {
     else parts.push(tab(contractsCard(app), 'you'));
   } else if (focus && focus.crew && G.mason.isMason(focus)) {
     const sub = MASON_SUBS.some(([k]) => k === app.sub) ? app.sub : 'overview';
-    parts.push(tab(`<section class="subtabs">${MASON_SUBS.map(([k, label]) => `<button class="${sub === k ? 'on' : ''}" data-act="sub" data-s="${k}">${label}</button>`).join('')}</section>`, 'you'));
+    const offers = (focus.commissions || []).filter((c) => c.status === 'offered').length;
+    parts.push(tab(`<section class="subtabs">${MASON_SUBS.map(([k, label]) => `<button class="${sub === k ? 'on' : ''}" data-act="sub" data-s="${k}">${label}${k === 'jobs' && offers ? ` <span class="badge">${offers}</span>` : ''}</button>`).join('')}</section>`, 'you'));
+    if (offers && sub !== 'jobs') parts.push(tab(`<section class="banner"><span><b>${offers} new commission${offers === 1 ? '' : 's'}</b> waiting for an answer.</span><button class="sm primary" data-act="sub" data-s="jobs">See jobs</button></section>`, 'you'));
     if (sub === 'crew') parts.push(tab(`<section class="card"><h2>Crew</h2>${crewHtml(app, focus)}</section>`, 'you'));
     else if (sub === 'cutting') parts.push(tab(`<section class="card"><h2>Cutting</h2>${masonPlan(app, focus)}</section>`, 'you'));
-    else if (sub === 'tools') parts.push(tab(`<section class="card"><h2>Tools</h2>${masonTools(app, focus)}</section>`, 'you'));
-    else if (sub === 'supply') parts.push(tab(`<section class="card"><h2>Stone deliveries</h2>${masonSupply(app, focus)}</section>`, 'you'));
+    else if (sub === 'carving') parts.push(tab(`<section class="card"><h2>Carving</h2>${masonCarving(app, focus)}</section>`, 'you'));
+    else if (sub === 'jobs') parts.push(tab(`<section class="card"><h2>Commissions</h2>${masonJobs(app, focus)}</section>`, 'you'));
+    else if (sub === 'tools') {
+      parts.push(tab(`<section class="card"><h2>Tools</h2>${masonTools(app, focus)}</section>`, 'you'));
+      parts.push(tab(`<section class="card"><h2>Stone deliveries</h2>${masonSupply(app, focus)}</section>`, 'you'));
+    }
     else {
       parts.push(tab(businessCard(app), 'you'));
       parts.push(tab(ledgerCard(app), 'you'));
@@ -81,7 +87,7 @@ export function panelHtml(app) {
   return parts.join('');
 }
 
-const MASON_SUBS = [['overview', 'Overview'], ['crew', 'Crew'], ['cutting', 'Cutting'], ['tools', 'Tools'], ['supply', 'Supply']];
+const MASON_SUBS = [['overview', 'Overview'], ['crew', 'Crew'], ['cutting', 'Cutting'], ['carving', 'Carving'], ['jobs', 'Jobs'], ['tools', 'Tools']];
 const QUARRY_SUBS = [['overview', 'Overview'], ['crew', 'Crew'], ['pit', 'Pit'], ['claims', 'Claims'], ['jobs', 'Jobs']];
 
 function focusBiz(app) {
@@ -290,10 +296,8 @@ function crewHtml(app, biz) {
 }
 
 // The mason's daily plan, with the odds the best mason on the crew gets on each cut.
-function masonPlan(app, biz) {
-  const t = TRADES[biz.trade];
-  const pct = (x) => `${Math.round(x * 100)}%`;
-  const rows = t.recipes.map((r) => {
+function masonRow(app, biz, r) {
+    const pct = (x) => `${Math.round(x * 100)}%`;
     const rec = RECIPES[r];
     const o = G.mason.odds(biz, r);
     const odds = [`${pct(o.crack)} crack`];
@@ -302,21 +306,68 @@ function masonPlan(app, biz) {
     const v = G.mason.value(app.state, biz, r);
     const inG = Object.keys(rec.inputs)[0];
     const have = (biz.stock[inG] || 0) + (GOODS[inG].shopOnly ? Math.floor(app.state.market.goods[inG].stock) : 0);
-    let short = GOODS[inG].shopOnly && !have ? ` <span class="warn">· no ${esc(goodName(inG))} for sale in town (order deliveries on the Supply tab)</span>` : '';
-    if (r === 'fineblock' && !G.mason.canFine(biz)) short += ' <span class="warn">· needs good tools (Tools tab)</span>';
-    return `<tr><td>${esc(rec.name)} <span class="${v.profit > 0 ? 'good' : 'bad'}">${v.profit >= 0 ? '+' : ''}${fmt(Math.round(v.profit))} a cut</span>
+    let short = GOODS[inG].shopOnly && !have ? ` <span class="warn">· no ${esc(goodName(inG))} for sale in town (order deliveries on the Tools tab)</span>` : '';
+    if (rec.grade === 'Fine' && !G.mason.canFine(biz)) short += ' <span class="warn">· needs good tools (Tools tab)</span>';
+    return `<tr><td>${esc(rec.product ? rec.grade : rec.name)} <span class="${v.profit > 0 ? 'good' : 'bad'}">${v.profit >= 0 ? '+' : ''}${fmt(Math.round(v.profit))} each</span>
       <div class="muted">${goodsList(rec.inputs)} (${fmt(v.cost)}) → about ${fmt(Math.round(v.value))} in sales · ${rec.labor} work · ${odds.join(', ')}${short}</div></td>
       <td class="num"><button class="sm" data-act="plan" data-r="${r}" data-d="-1">−</button> <b>${biz.plan[r] || 0}</b> <button class="sm" data-act="plan" data-r="${r}" data-d="1">+</button></td></tr>`;
-  }).join('');
-  const rep = biz.lastReport;
-  const made = goodsList(rep.made);
+}
+
+// The daily plan's money: every cut and carving, less wages and royalty.
+function planEstimate(app, biz) {
+  const t = TRADES[biz.trade];
   let gross = 0;
   for (const r of t.recipes) gross += (biz.plan[r] || 0) * G.mason.value(app.state, biz, r).profit;
   const wages = G.quarry.dailyWage(biz);
   const roy = G.ranks.royalty(biz, app.state) / CONFIG.daysPerWeek;
   const net = Math.round(gross - wages - roy);
-  const est = `<div class="estimate"><b>This plan, a day:</b> cuts +${fmt(Math.round(gross))}, wages −${fmt(wages)}, royalty −${fmt(Math.round(roy))} = <b class="${net >= 0 ? 'good' : 'bad'}">${net >= 0 ? '+' : ''}${fmt(net)}</b> <span class="muted">at today's prices</span></div>`;
-  return `${est}<p>Work <b>${G.planLabor(biz)}</b> of ${G.laborCapacity(biz)} a day${G.quarry.isRestDay(app.state, biz) ? ' (rest day today)' : ''}.</p>
+  return `<div class="estimate"><b>This plan, a day:</b> work +${fmt(Math.round(gross))}, wages −${fmt(wages)}, royalty −${fmt(Math.round(roy))} = <b class="${net >= 0 ? 'good' : 'bad'}">${net >= 0 ? '+' : ''}${fmt(net)}</b> <span class="muted">at today's prices</span></div>
+    <p>Work <b>${G.planLabor(biz)}</b> of ${G.laborCapacity(biz)} a day${G.quarry.isRestDay(app.state, biz) ? ' (rest day today)' : ''}.</p>`;
+}
+
+// Carving: one group per product. A product needs its own station in the yard.
+function masonCarving(app, biz) {
+  const groups = Object.entries(G.PRODUCTS).map(([p, d]) => {
+    const n = G.mason.stations(biz, p);
+    const station = Object.values(INTERIOR_ITEMS).find((i) => i.carves === p);
+    if (!n) return `<div class="row"><span><b>${esc(d.name)}</b> <span class="muted">· ${d.blocks} block${d.blocks === 1 ? '' : 's'} each · needs a ${esc(station.name.toLowerCase())} (${esc(goodsList(station.cost))}) in the yard</span></span></div>`;
+    const rows = G.GRADES.map((g) => masonRow(app, biz, G.productId(p, g))).join('');
+    return `<h3>${esc(d.name)} <span class="muted">${n} station${n === 1 ? '' : 's'}: up to ${n * G.MASON.perStation} a day</span></h3><table class="plan">${rows}</table>`;
+  }).join('');
+  return `${planEstimate(app, biz)}${groups}
+    <p class="muted">Rough pieces sell at the market. Good and Fine pieces sell to customers at your shop, and to commissions.</p>
+    ${help('Each carving uses blocks of its grade: Block (Good) makes a Good lintel. Place the matching station in the yard (Enter building) to carve a product; each station handles 2 a day. Fine work needs good tools. A cracked carving turns its blocks to rubble.')}`;
+}
+
+// Commissions: offers to answer and pieces to finish.
+function masonJobs(app, biz) {
+  const s = app.state;
+  const list = (biz.commissions || []).filter((c) => c.status === 'offered' || c.status === 'active');
+  const rows = list.map((c) => {
+    const g = GOODS[c.good];
+    const shop = c.qty * s.market.goods[c.good].price;
+    const pct = shop ? Math.round(((c.pay - shop) / shop) * 100) : 0;
+    const have = biz.stock[c.good] || 0;
+    const canMake = G.mason.stations(biz, g.product) > 0 && (g.quality !== 'Fine' || G.mason.canFine(biz));
+    const info = `<b>${esc(c.client)}</b>: ${c.qty} ${esc(g.short)} <span class="muted">for ${esc(c.note)}</span>
+      <div>Pays <b>${c.pay}</b> <span class="${pct >= 0 ? 'good' : 'bad'}">(${pct >= 0 ? '+' : ''}${pct}% over the shop price)</span>${canMake ? '' : ' <span class="warn">· you cannot carve this yet</span>'}</div>`;
+    if (c.status === 'offered') {
+      return `<div class="order hl"><div>${info}<div class="muted">${c.days} days to finish once accepted. Answer within ${Math.max(0, G.MASON.commissions.offerDays - (s.day - c.offeredDay))} days.</div></div>
+        <div class="btns"><button class="sm primary" data-act="cmAccept" data-id="${c.id}">Accept</button><button class="sm" data-act="cmDecline" data-id="${c.id}">Decline</button></div></div>`;
+    }
+    const left = c.due - s.day;
+    return `<div class="order"><div>${info}<div class="${left <= 3 ? 'warn' : 'muted'}">Due in ${left} day${left === 1 ? '' : 's'} · ready ${Math.min(have, c.qty)} of ${c.qty}</div></div></div>`;
+  }).join('') || '<p class="muted">No commissions right now. New ones come in every week or so.</p>';
+  return `${rows}
+    ${help(`Townsfolk order carved pieces of a set grade and pay about ${Math.round((G.MASON.commissions.payMult - 1) * 100)}% over the usual price. Pieces in storage are handed over automatically and are not sold to anyone else. Finishing on time raises your reputation, which brings richer clients; missing a deadline hurts it.`)}`;
+}
+
+function masonPlan(app, biz) {
+  const t = TRADES[biz.trade];
+  const rows = t.recipes.filter((r) => !RECIPES[r].product).map((r) => masonRow(app, biz, r)).join('');
+  const rep = biz.lastReport;
+  const made = goodsList(rep.made);
+  return `${planEstimate(app, biz)}
     <table class="plan">${rows}</table>
     <p><b>Yesterday:</b> ${made ? `made ${made}` : 'made nothing'}.</p>
     <p class="muted">Block (Rough) sells at the market. Block (Good) and Block (Fine) sell to customers at your shop. Rubble sells at the market.</p>
@@ -761,7 +812,7 @@ function interiorPanel(app) {
   const tool = app.tool || {};
   let palette = '';
   if (own) {
-    const order = biz.quarry && biz.pit ? [...G.QUARRY_FLOOR_ORDER, ...G.PIT_ORDER] : biz.pit ? [...G.QUARRY_FLOOR_ORDER, ...G.YARD_ORDER] : G.INTERIOR_ORDER;
+    const order = biz.quarry && biz.pit ? [...G.QUARRY_FLOOR_ORDER, ...G.PIT_ORDER] : biz.pit ? [...G.MASON_FLOOR_ORDER, ...G.YARD_ORDER] : G.INTERIOR_ORDER;
     const dd = G.dateInfo(s);
     const due = biz.wagesOwed + G.quarry.dailyWage(biz) * dd.daysToWages;
     const short = s.player.coin - due;

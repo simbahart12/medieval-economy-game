@@ -95,7 +95,7 @@ export function shopLayout(grid) {
       const front = itemCells(it).some((c) => c.x === 0);
       if (LAYOUT.signFrontOnly && !front) { value = 0; why = 'signs only work along the door wall, by the street'; }
       else why = 'seen from the street';
-    } else if (it.type === 'shelf') {
+    } else if (it.type === 'shelf' || it.type === 'plinth') {
       const near = counters.some((c) => dist(it, c) <= LAYOUT.nearCounter);
       value = Math.round(base * (near ? LAYOUT.nearCounterMult : LAYOUT.shelfAlone));
       why = near ? 'next to a counter: sells well' : 'too far from a counter';

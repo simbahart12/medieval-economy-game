@@ -25,6 +25,13 @@ export const ITEM_STYLE = {
   sawpit: { color: '#5e4630', h: 3 },
   frame: { color: '#7a5230', h: 16 },
   stack: { color: '#b3ada1', h: 9 },
+  trestle: { color: '#7a5230', h: 7 },
+  slab: { color: '#a9a397', h: 5 },
+  letterbench: { color: '#8a6a45', h: 8 },
+  millframe: { color: '#6e4a2a', h: 6 },
+  lathe: { color: '#5e4630', h: 10 },
+  stand: { color: '#8a5a2b', h: 12 },
+  plinth: { color: '#c9c4b8', h: 10 },
 };
 
 // Small details on top of a piece of furniture.

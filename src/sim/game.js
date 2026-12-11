@@ -3,7 +3,7 @@
 // The state is plain JSON, which is also the save file format.
 import {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, QUARRY_FLOOR_ORDER, PIT_ORDER, YARD_ORDER, EXPANSION, CUSTOMERS, LAYOUT,
-  GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, CLAIMS, RANKS, MASON, goodName,
+  GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, CLAIMS, RANKS, MASON, MASON_FLOOR_ORDER, PRODUCTS, GRADES, productId, goodName,
 } from './data.js';
 import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
@@ -22,9 +22,10 @@ import * as Q from './quarry.js';
 import * as C from './claims.js';
 import * as R from './ranks.js';
 import * as M from './mason.js';
+import * as CM from './commissions.js';
 import { netWorth } from './ranks.js';
 
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -120,6 +121,7 @@ export function endDay(state) {
   // 4. Contract deliveries (player quarry), then selling.
   const quarry = playerBusinesses(state).find((b) => TRADES[b.trade].quarry);
   if (quarry) Q.contractsDaily(state, quarry);
+  for (const b of playerBusinesses(state)) if (M.isMason(b) && b.crew) CM.commissionsDaily(state, b);
   for (const b of businesses) {
     if (b.owner === 'npc' || b.autoSell) sellOutputs(state, b);
     serveCustomers(state, b);
@@ -332,6 +334,14 @@ export function masonTools(state, bizId, tier) {
 export function masonBench(state, bizId, itemId) {
   const b = ownMason(state, bizId);
   return b ? M.upgradeBench(state, b, itemId) : noMason;
+}
+export function commissionAccept(state, bizId, id) {
+  const b = ownMason(state, bizId);
+  return b ? CM.acceptCommission(state, b, id) : noMason;
+}
+export function commissionDecline(state, bizId, id) {
+  const b = ownMason(state, bizId);
+  return b ? CM.declineCommission(state, b, id) : noMason;
 }
 export function masonSupply(state, bizId, good, qty) {
   const b = ownMason(state, bizId);
@@ -563,6 +573,7 @@ export function loadFromJson(json) {
   if (s && s.version === 10) migrateV10(s);
   if (s && s.version === 11) migrateV11(s);
   if (s && s.version === 12) migrateV12(s);
+  if (s && s.version === 13) migrateV13(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -730,6 +741,17 @@ function migrateV12(s) {
   s.version = 13;
 }
 
+// Version 13 had no carved products or commissions.
+function migrateV13(s) {
+  for (const g of GOOD_ORDER) {
+    if (s.market.goods[g]) continue;
+    const d = GOODS[g];
+    s.market.goods[g] = { stock: d.target, price: d.base, exact: d.base, prevPrice: d.base, history: [d.base], sold: 0, bought: 0, used: 0, imported: 0, exported: 0 };
+  }
+  for (const b of s.businesses) if (b.trade === 'stoneworker') b.commissions = b.commissions || [];
+  s.version = 14;
+}
+
 // Move the shop door along the far left wall.
 export function moveDoor(state, bizId, y) {
   const b = ownBiz(state, bizId);
@@ -747,12 +769,12 @@ export {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, orderPayment,
   housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
   canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
-  sellPrice, buyPrice, QUARRY, MASON, goodName, QUARRY_FLOOR_ORDER, PIT_ORDER, YARD_ORDER, EXPANSION, CUSTOMERS,
+  sellPrice, buyPrice, QUARRY, MASON, goodName, QUARRY_FLOOR_ORDER, MASON_FLOOR_ORDER, PIT_ORDER, YARD_ORDER, EXPANSION, CUSTOMERS, PRODUCTS, GRADES, productId,
   orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount, shopLayout, doorCell, LAYOUT, CLAIMS, RANKS,
 };
 export { netWorth };
 export const ranks = { name: R.rankName, progress: R.rankProgress, buyQuote: R.buyQuote, royalty: R.weeklyRoyalty, topOthers: R.topRankOthers, worth: R.rankWorth };
-export const mason = { yard: M.yardLayout, tier: M.toolTier, wear: M.toolWear, mendQuote: M.mendQuote, benchQuote: M.benchUpgradeQuote, supplyPrice: M.supplyPrice, canFine: M.canCutFine, seatOf: M.seatOf, wage: M.masonWage, value: M.cutValue, capacity: M.masonCapacity, odds: M.yardOdds, labor: M.masonLabor, isMason: M.isMason };
+export const mason = { stations: M.stationsFor, cap: M.recipeCap, reserve: CM.commissionReserve, yard: M.yardLayout, tier: M.toolTier, wear: M.toolWear, mendQuote: M.mendQuote, benchQuote: M.benchUpgradeQuote, supplyPrice: M.supplyPrice, canFine: M.canCutFine, seatOf: M.seatOf, wage: M.masonWage, value: M.cutValue, capacity: M.masonCapacity, odds: M.yardOdds, labor: M.masonLabor, isMason: M.isMason };
 export const claims = { canBuy: C.canBuyClaim, at: C.claimAt, get: C.getClaim, pitCost: C.pitCost, stoneLeft: C.stoneLeft };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,
