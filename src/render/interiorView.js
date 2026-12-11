@@ -10,7 +10,8 @@ const PIT_DROP = 12; // the pit floor is drawn this many pixels below ground
 // The grids on screen, in shared tile coordinates. The pit sits one tile past the building.
 export function interiorParts(biz) {
   const parts = [{ key: 'floor', grid: biz.interior, ox: 0, oy: 0, drop: 0 }];
-  if (biz.pit) parts.push({ key: 'pit', grid: biz.pit, ox: biz.interior.w + 2, oy: 0, drop: PIT_DROP });
+  // A quarry's pit is dug below ground; a mason's yard is open ground beside the shop.
+  if (biz.pit) parts.push({ key: 'pit', grid: biz.pit, ox: biz.interior.w + 2, oy: 0, drop: biz.quarry ? PIT_DROP : 0 });
   return parts;
 }
 
@@ -124,6 +125,34 @@ function drawRoomShell(ctx, part) {
   }
 }
 
+// A mason's yard: packed earth and stone chips inside a low fence.
+function drawYardShell(ctx, part) {
+  const g = part.grid;
+  for (let y = 0; y < g.h; y++) {
+    for (let x = 0; x < g.w; x++) {
+      const n = hash(x, y, 5);
+      drawTile(ctx, part.ox + x, part.oy + y, shade('#a8987a', 0.9 + n * 0.1), 'rgba(0,0,0,0.12)');
+      if (n > 0.7) {
+        const c = toScreen(part.ox + x + 0.3 + n * 0.4, part.oy + y + 0.5);
+        ctx.fillStyle = '#d6d0c4';
+        ctx.fillRect(Math.round(c.x), Math.round(c.y), 2, 1);
+      }
+    }
+  }
+  // Fence posts along the back edges.
+  ctx.fillStyle = '#6e4a2a';
+  for (let x = 0; x <= g.w; x++) { const p = toScreen(part.ox + x, part.oy); ctx.fillRect(Math.round(p.x) - 1, Math.round(p.y) - 8, 2, 8); }
+  for (let y = 1; y <= g.h; y++) { const p = toScreen(part.ox, part.oy + y); ctx.fillRect(Math.round(p.x) - 1, Math.round(p.y) - 8, 2, 8); }
+  ctx.strokeStyle = '#8a5a2b';
+  ctx.lineWidth = 1;
+  const a = toScreen(part.ox, part.oy + g.h);
+  const o = toScreen(part.ox, part.oy);
+  const e = toScreen(part.ox + g.w, part.oy);
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y - 6); ctx.lineTo(o.x, o.y - 6); ctx.lineTo(e.x, e.y - 6);
+  ctx.stroke();
+}
+
 function drawPitShell(ctx, part, biz) {
   const g = part.grid;
   const d = part.drop;
@@ -217,8 +246,7 @@ export function drawInterior(ctx, app) {
   const showLayout = !!(app.layoutView || tool.type || tool.move || tool.door) && biz.interior.doorY != null;
   const L = biz.interior.doorY != null ? shopLayout(biz.interior) : null;
   for (const part of parts) {
-    if (part.key === 'pit') drawPitShell(ctx, part, biz);
-    else {
+    if (part.key === 'pit') { if (biz.quarry) drawPitShell(ctx, part, biz); else drawYardShell(ctx, part); } else {
       drawRoomShell(ctx, part);
       if (showLayout) drawLayoutCells(ctx, part, L);
       drawDoor(ctx, part);

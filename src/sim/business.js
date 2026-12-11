@@ -1,6 +1,6 @@
 // Businesses: workers, production, and the simple rules NPC owners follow.
 import { TRADES, RECIPES, GOODS, BUILDING_TYPES, CONFIG, NPC_NAMES, CUSTOMERS, RANKS, goodName } from './data.js';
-import { defaultInterior, defaultPit, shopLayout } from './interior.js';
+import { defaultInterior, defaultPit, defaultYard, shopLayout } from './interior.js';
 import { rngNext, rngInt } from './rng.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool } from './accounts.js';
 import { marketBuy, marketSell, buyPrice, sellPrice } from './market.js';
@@ -42,6 +42,7 @@ export function createBusiness(state, { trade, owner, building, workers }) {
   };
   const pit = BUILDING_TYPES[building.type].pit;
   if (pit) biz.pit = defaultPit(pit[0], pit[1], () => newId(state));
+  if (t.yard) biz.pit = defaultYard(t.yard[0], t.yard[1], staff, () => newId(state));
   building.businessId = biz.id;
   state.businesses.push(biz);
   if (t.quarry) initQuarry(state, biz);
@@ -191,7 +192,7 @@ export function serveCustomers(state, biz) {
 
 export function canHire(state, biz) {
   if (biz.workers >= workerSlots(biz)) {
-    return { ok: false, reason: biz.pit ? 'The pit is full. Make it bigger, or buy a claim outside town and open pits there.' : 'No free work stations. Place another station inside.' };
+    return { ok: false, reason: biz.quarry ? 'The pit is full. Make it bigger, or buy a claim outside town and open pits there.' : biz.pit ? 'No free banker benches. Place another bench in the yard.' : 'No free work stations. Place another station inside.' };
   }
   if (laborPool(state) <= 0) return { ok: false, reason: 'Nobody in town is looking for work. The town needs more homes.' };
   return { ok: true };

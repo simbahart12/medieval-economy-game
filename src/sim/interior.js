@@ -155,9 +155,20 @@ export function pitSlots(pit) {
   return Math.floor((pit.w * pit.h) / QUARRY.pitTilesPerMiner);
 }
 
-// Which grid an item goes in: a quarry pit or the building's floor.
+// Which grid an item goes in: the work area (a quarry pit or a mason's yard) or the building's floor.
 export function gridFor(biz, type) {
-  return INTERIOR_ITEMS[type] && INTERIOR_ITEMS[type].pit ? biz.pit : biz.interior;
+  const d = INTERIOR_ITEMS[type];
+  if (!d) return biz.interior;
+  if (d.pit) return biz.quarry ? biz.pit : null;
+  if (d.yard) return biz.quarry ? null : biz.pit || null;
+  return biz.interior;
+}
+
+// A new mason's yard: banker benches for the crew.
+export function defaultYard(w, h, workers, nextId) {
+  const yard = { w, h, items: [] };
+  for (let i = 0; i < Math.max(1, Math.ceil(workers / 2)); i++) autoPlace(yard, 'bench', nextId);
+  return yard;
 }
 
 // Find a placed item in either grid.
@@ -206,7 +217,7 @@ function placeAt(grid, type, x, y, rot, nextId) {
 // A quarry's building gets no stations (its crew works in the pit).
 export function defaultInterior(trade, w, h, workers, nextId) {
   const interior = { w, h, items: [], doorY: Math.floor(h / 2) };
-  if (trade !== 'miner') for (let i = 0; i < Math.ceil(workers / 2); i++) autoPlace(interior, 'station', nextId);
+  if (trade !== 'miner' && trade !== 'stoneworker') for (let i = 0; i < Math.ceil(workers / 2); i++) autoPlace(interior, 'station', nextId);
   placeAt(interior, trade === 'builder' ? 'rack' : 'chest', w - 1, 0, 0, nextId);
   placeAt(interior, 'counter', 1, h - 1, 0, nextId);
   placeAt(interior, 'sign', 0, 0, 0, nextId);

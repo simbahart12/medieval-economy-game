@@ -32,7 +32,7 @@ export function freeSpace(biz) {
 }
 
 export function workerSlots(biz) {
-  if (biz.pit) return pitSlots(biz.pit) + (biz.claimSlots || 0);
+  if (biz.quarry && biz.pit) return pitSlots(biz.pit) + (biz.claimSlots || 0);
   return interiorStats(biz).slots;
 }
 

@@ -714,3 +714,40 @@ test('version 10 saves give masons a crew and new block goods', () => {
   assert.ok(loaded.market.goods.rubble);
   run(loaded, 3);
 });
+
+test('a mason has a shop and a work yard: benches set the crew size, saw pits and frames help', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 94 });
+  const b = mine(s);
+  s.player.coin = 2000;
+  assert.ok(b.pit, 'the yard');
+  assert.ok(!b.interior.items.some((i) => i.type === 'station'), 'the shop has no stations');
+  assert.equal(G.workerSlots(b), 2 * b.pit.items.filter((i) => i.type === 'bench').length);
+  assert.equal(G.placeInteriorItem(s, b.id, 'station', 2, 1).ok, false);
+  assert.equal(G.placeInteriorItem(s, b.id, 'winch', 0, 2).ok, false, 'winches are for quarries');
+  const cap = G.mason.capacity(b);
+  const crack = G.mason.odds(b, 'goodblock').crack;
+  const free = (type) => { for (let y = 0; y < b.pit.h; y++) for (let x = 0; x < b.pit.w; x++) if (G.canPlaceItem(b.pit, type, x, y, 0)) return [x, y]; return null; };
+  assert.ok(G.placeInteriorItem(s, b.id, 'sawpit', ...free('sawpit')).ok);
+  assert.ok(G.placeInteriorItem(s, b.id, 'frame', ...free('frame')).ok);
+  assert.ok(G.mason.capacity(b) >= cap);
+  assert.ok(G.mason.labor(b, b.crew[0]) > 0);
+  assert.ok(G.mason.odds(b, 'goodblock').crack < crack);
+  const slots = G.workerSlots(b);
+  assert.ok(G.placeInteriorItem(s, b.id, 'bench', ...free('bench')).ok);
+  assert.equal(G.workerSlots(b), slots + 2);
+});
+
+test('version 11 masons move from shop stations to a yard', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 95 });
+  const old = JSON.parse(G.saveToJson(s));
+  old.version = 11;
+  const ob = old.businesses.find((x) => x.trade === 'stoneworker' && x.owner === 'player');
+  delete ob.pit;
+  ob.interior.items.push({ id: 9999, type: 'station', x: 2, y: 1, rot: 0 });
+  const loaded = G.loadFromJson(JSON.stringify(old));
+  const nb = loaded.businesses.find((x) => x.id === ob.id);
+  assert.ok(nb.pit.items.some((i) => i.type === 'bench'));
+  assert.ok(!nb.interior.items.some((i) => i.type === 'station'));
+  assert.ok(G.workerSlots(nb) >= nb.workers);
+  run(loaded, 3);
+});

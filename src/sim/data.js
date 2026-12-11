@@ -53,7 +53,7 @@ export const TRADES = {
   },
   stoneworker: {
     name: 'Stoneworker', site: 'Mason yard', kind: 'craft', recipes: ['block', 'goodblock', 'fineblock'], laborPerWorker: 2,
-    outputs: ['block', 'goodblock', 'fineblock', 'rubble'], startWorkers: 2, defaultPlan: { block: 4 }, baseStorage: 30, stationName: "Mason's bench",
+    outputs: ['block', 'goodblock', 'fineblock', 'rubble'], startWorkers: 2, yard: [4, 3], defaultPlan: { block: 4 }, baseStorage: 30, stationName: "Mason's bench",
     blurb: 'Buy stone and cut it into blocks. Better stone and better masons make better blocks; offcuts become rubble.',
   },
   woodworker: {
@@ -102,17 +102,23 @@ export const INTERIOR_ITEMS = {
   sorter: { name: 'Sorting table', w: 2, h: 1, pit: true, cost: { plank: 6, block: 2 }, info: 'more Good and Fine stone' },
   shed: { name: 'Stone shed', w: 2, h: 1, pit: true, storage: 60, cost: { beam: 3, plank: 6 }, info: '+60 storage' },
   pump: { name: 'Pump', w: 1, h: 1, pit: true, cost: { beam: 2, plank: 4 }, info: 'drains floodwater' },
+  // Go in a mason's work yard, not the shop.
+  bench: { name: 'Banker bench', w: 2, h: 1, yard: true, slots: 2, cost: { plank: 4, block: 2 }, info: '+2 mason places' },
+  sawpit: { name: 'Saw pit', w: 2, h: 1, yard: true, cost: { beam: 2, plank: 4 }, info: '+15% cutting work' },
+  frame: { name: 'Lifting frame', w: 1, h: 1, yard: true, cost: { beam: 3, plank: 2 }, info: 'fewer cracked cuts' },
+  stack: { name: 'Stone stack', w: 2, h: 1, yard: true, storage: 60, cost: { beam: 2, plank: 4 }, info: '+60 storage' },
 };
 export const INTERIOR_ORDER = ['station', 'chest', 'rack', 'shelf', 'counter', 'sign'];
 // A quarry's building has no work stations: the pit sets the crew size.
 export const QUARRY_FLOOR_ORDER = ['chest', 'rack', 'shelf', 'counter', 'sign'];
 export const PIT_ORDER = ['winch', 'sorter', 'shed', 'pump'];
+export const YARD_ORDER = ['bench', 'sawpit', 'frame', 'stack'];
 
 // Making a building's floor or a quarry pit bigger, one strip of tiles at a time.
 // Each strip is an order for a builder: materials per tile, plus build days.
 export const EXPANSION = {
   floor: { name: 'Shop extension', perTile: { plank: 3, block: 2 }, tilesPerDay: 2, max: [8, 8] },
-  pit: { name: 'Pit extension', perTile: { beam: 1, plank: 2 }, tilesPerDay: 2, max: [8, 8] },
+  pit: { name: 'Pit extension', yardName: 'Yard extension', perTile: { beam: 1, plank: 2 }, tilesPerDay: 2, max: [8, 8] },
 };
 
 // Walk-in customers at a shop. They buy goods the market does not trade (Good and Fine stone)
@@ -344,5 +350,9 @@ export const MASON = {
   ],
   crackGrade: { block: 1, goodblock: 1.3, fineblock: 1.6 }, // finer work cracks more often
   rubble: { block: 1, goodblock: 2, fineblock: 3 }, // offcuts per good cut; a crack turns all the stone to this much rubble each
+  sawpitBonus: 0.15, // extra cutting work per saw pit
+  maxSawpits: 2,
+  frameCrack: 0.7, // each lifting frame multiplies the crack chance by this
+  maxFrames: 2,
   masonNames: ['Aldo', 'Bertha', 'Cuthbert', 'Edda', 'Fulk', 'Gisla', 'Hamo', 'Isolde', 'Jory', 'Kendra', 'Lambert', 'Maud', 'Osric', 'Petra', 'Rolf', 'Sibyl'],
 };

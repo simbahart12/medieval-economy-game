@@ -84,8 +84,8 @@ function showTip(t, p, w = null) {
     const hit = biz && interiorHit(biz, w, { strips: !!(app.tool && app.tool.expand) });
     const it = hit && hit.item;
     if (it) text = it.type === 'station' ? G.TRADES[biz.trade].stationName : G.INTERIOR_ITEMS[it.type].name;
-    else if (hit && hit.strip) text = `Add a ${hit.strip.side === 'x' ? 'column' : 'row'} to the ${hit.strip.part === 'pit' ? 'pit' : 'building'}`;
-    else if (hit && hit.part === 'pit' && !app.tool) text = 'Quarry pit';
+    else if (hit && hit.strip) text = `Add a ${hit.strip.side === 'x' ? 'column' : 'row'} to the ${hit.strip.part === 'pit' ? (biz.quarry ? 'pit' : 'yard') : biz.pit ? 'shop' : 'building'}`;
+    else if (hit && hit.part === 'pit' && !app.tool) text = biz.quarry ? 'Quarry pit' : 'Work yard';
   }
   if (text && p) {
     tip.textContent = text;

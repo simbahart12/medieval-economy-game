@@ -4,6 +4,7 @@
 import { MASON, QUARRY, TRADES, RECIPES, goodName } from './data.js';
 import { rngNext, round1, clamp } from './rng.js';
 import { freeSpace } from './accounts.js';
+import { pitCount } from './interior.js';
 import { newMiner, levelInfo, moraleMult, moraleTarget, crewLeaves, isRestDay, seasonOf } from './quarry.js';
 
 const DOWN = { fineblock: 'goodblock', goodblock: 'block' };
@@ -24,7 +25,12 @@ export function initMason(state, biz) {
 // One mason's work for a day.
 export function masonLabor(biz, w) {
   if (w.hurt) return 0;
-  return TRADES[biz.trade].laborPerWorker * levelInfo(w).speed * moraleMult(w.morale);
+  return TRADES[biz.trade].laborPerWorker * levelInfo(w).speed * moraleMult(w.morale) * yardSpeed(biz);
+}
+
+// Saw pits in the yard speed up all cutting.
+export function yardSpeed(biz) {
+  return 1 + pitCount(biz, 'sawpit', MASON.maxSawpits) * MASON.sawpitBonus;
 }
 
 // The yard's work for a day, as a whole number.
@@ -33,10 +39,11 @@ export function masonCapacity(biz) {
 }
 
 // Odds for a cut of this recipe by this mason.
-export function cutOdds(w, recipe) {
+export function cutOdds(w, recipe, biz = null) {
   const lv = levelInfo(w);
+  const frames = biz ? pitCount(biz, 'frame', MASON.maxFrames) : 0;
   return {
-    crack: lv.crack * MASON.crackGrade[recipe],
+    crack: lv.crack * MASON.crackGrade[recipe] * Math.pow(MASON.frameCrack, frames),
     down: DOWN[recipe] ? lv.botch : 0,
     up: recipe === 'goodblock' ? lv.eye : 0,
   };
@@ -45,7 +52,7 @@ export function cutOdds(w, recipe) {
 // Expected share of each result across the crew, best mason first (what the plan will see).
 export function yardOdds(biz, recipe) {
   const w = bestMason(biz);
-  return w ? cutOdds(w, recipe) : { crack: 0, down: 0, up: 0 };
+  return w ? cutOdds(w, recipe, biz) : { crack: 0, down: 0, up: 0 };
 }
 
 function bestMason(biz) {
@@ -83,7 +90,7 @@ export function runMason(state, biz, note) {
         total -= need;
         for (const h of hands) { const k = Math.min(h.left, need); h.left -= k; need -= k; if (need <= 0) break; }
         for (const [g, q] of Object.entries(rec.inputs)) { biz.stock[g] -= q; note(rep, false, g, q); }
-        const odds = cutOdds(cutter.w, r);
+        const odds = cutOdds(cutter.w, r, biz);
         const roll = rngNext(state);
         let rubble;
         if (roll < odds.crack) {

@@ -54,7 +54,7 @@ export function expansionSpec(biz, part, side) {
   const tiles = side === 'x' ? grid.h : grid.w;
   const materials = {};
   for (const [g, q] of Object.entries(e.perTile)) materials[g] = q * tiles;
-  const spec = { name: e.name, bizId: biz.id, part, side, tiles, materials, buildDays: Math.ceil(tiles / e.tilesPerDay) };
+  const spec = { name: part === 'pit' && !biz.quarry ? e.yardName : e.name, bizId: biz.id, part, side, tiles, materials, buildDays: Math.ceil(tiles / e.tilesPerDay) };
   spec.payment = specPayment(spec);
   return spec;
 }
@@ -192,7 +192,7 @@ export function completeOrder(state, order, builder) {
       else grid.h++;
       if (biz.owner === 'player') {
         addLog(state, e.part === 'pit'
-          ? `Your pit is bigger: ${grid.w} by ${grid.h}, room for more miners.`
+          ? biz.quarry ? `Your pit is bigger: ${grid.w} by ${grid.h}, room for more miners.` : `Your yard is bigger: ${grid.w} by ${grid.h}, room for more benches.`
           : `Your shop is bigger: ${grid.w} by ${grid.h}, room for more customers.`, 'good');
       }
     }

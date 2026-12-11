@@ -304,6 +304,7 @@ function masonPlan(app, biz) {
     <table class="plan">${rows}</table>
     <p><b>Yesterday:</b> ${made ? `made ${made}` : 'made nothing'}.</p>
     <p class="muted">Block (Rough) sells at the market. Block (Good) and Block (Fine) sell to customers at your shop. Rubble sells at the market.</p>
+    ${help('Banker benches in the yard (Enter building) give masons a place to work. Saw pits speed up cutting; lifting frames mean fewer cracked stones.', 'The yard')}
     ${help('The stone sets the grade: Stone (Good) makes Block (Good), Stone (Fine) makes Block (Fine). Finer cuts take longer and crack more often. A cracked cut turns all its stone to rubble. The finest stone goes to your most skilled mason first.')}`;
 }
 
@@ -503,9 +504,9 @@ function marketCard(app) {
     const have = biz ? biz.stock[g] || 0 : 0;
     if (GOODS[g].shopOnly) {
       // Not traded here: customers buy it at a quarry's shop. Others can still buy from the quarry.
-      const ownShop = biz && biz.pit;
+      const ownShop = biz && TRADES[biz.trade].outputs.includes(g);
       return `<tr><td>${label}</td><td class="num">${fmt(m.price)} ${arrow}</td><td class="num">${Math.floor(m.stock)}</td><td class="num">${have}</td>
-        <td class="btns">${ownShop ? '<span class="muted">sold in your shop</span>' : `<button class="sm" data-act="buy" data-g="${g}" data-q="1">+1</button><button class="sm" data-act="buy" data-g="${g}" data-q="10">+10</button> <span class="muted">from the quarry</span>`}</td></tr>`;
+        <td class="btns">${ownShop ? '<span class="muted">sold in your shop</span>' : `<button class="sm" data-act="buy" data-g="${g}" data-q="1">+1</button><button class="sm" data-act="buy" data-g="${g}" data-q="10">+10</button> <span class="muted">from ${GOODS[g].resource === 'Block' ? 'a mason' : 'the quarry'}</span>`}</td></tr>`;
     }
     return `<tr><td>${label}</td><td class="num">${fmt(m.price)} ${arrow}</td><td class="num">${Math.floor(m.stock)}</td><td class="num">${have}</td>
       <td class="btns"><button class="sm" data-act="buy" data-g="${g}" data-q="1">+1</button><button class="sm" data-act="buy" data-g="${g}" data-q="10">+10</button>
@@ -589,10 +590,11 @@ function gameCard() {
 function expandCard(app, biz) {
   const s = app.state;
   const tool = app.tool || {};
-  const parts = [['floor', biz.pit ? 'Building' : 'Floor', biz.interior]];
-  if (biz.pit) parts.push(['pit', 'Pit', biz.pit]);
+  const parts = [['floor', biz.pit ? 'Shop' : 'Floor', biz.interior]];
+  if (biz.pit) parts.push(['pit', biz.quarry ? 'Pit' : 'Yard', biz.pit]);
   const shop = G.hasShop(biz);
   const effect = (part, spec, grid, side) => {
+    if (part === 'pit' && !biz.quarry) return `${spec.tiles} more tiles for benches and yard gear`;
     if (part === 'pit') {
       const w = grid.w + (side === 'x' ? 1 : 0);
       const h = grid.h + (side === 'y' ? 1 : 0);
@@ -632,7 +634,7 @@ function expandCard(app, biz) {
     }
   }
   return `<section class="card"><h2>Make it bigger</h2>
-    ${help(`${biz.pit ? 'A bigger pit fits more miners (one for every ' + G.QUARRY.pitTilesPerMiner + ' tiles). A bigger building brings more customers.' : shop ? 'A bigger shop brings more customers.' : 'More floor means more room for stations and storage.'} Each extension is an order for the town's builders.`)}
+    ${help(`${biz.pit && !biz.quarry ? 'A bigger yard fits more banker benches and gear. A bigger shop brings more customers.' : biz.pit ? 'A bigger pit fits more miners (one for every ' + G.QUARRY.pitTilesPerMiner + ' tiles). A bigger building brings more customers.' : shop ? 'A bigger shop brings more customers.' : 'More floor means more room for stations and storage.'} Each extension is an order for the town's builders.`)}
     ${tool.expand ? '' : `<button data-act="toolExpand">Edit mode: show where it can grow</button>`}
     ${rows}${pick}</section>`;
 }
@@ -669,7 +671,7 @@ function interiorPanel(app) {
   const tool = app.tool || {};
   let palette = '';
   if (own) {
-    const order = biz.pit ? [...G.QUARRY_FLOOR_ORDER, ...G.PIT_ORDER] : G.INTERIOR_ORDER;
+    const order = biz.quarry && biz.pit ? [...G.QUARRY_FLOOR_ORDER, ...G.PIT_ORDER] : biz.pit ? [...G.QUARRY_FLOOR_ORDER, ...G.YARD_ORDER] : G.INTERIOR_ORDER;
     const dd = G.dateInfo(s);
     const due = biz.wagesOwed + G.quarry.dailyWage(biz) * dd.daysToWages;
     const short = s.player.coin - due;
@@ -681,7 +683,7 @@ function interiorPanel(app) {
         const q = G.interiorItemQuote(s, biz.id, type);
         const name = type === 'station' ? t.stationName : d.name;
         return `<button class="item ${tool.type === type && !tool.moveId ? 'on' : ''}" data-act="tool" data-t="${type}">
-          <b>${esc(name)}</b><span>${esc(d.info)}${d.pit ? ' · goes in the pit' : ''}</span><span class="muted">${goodsList(d.cost)}</span><span class="${q.coin > s.player.coin ? 'bad' : q.coin ? 'warn' : 'good'}">${q.coin ? `costs ${fmt(q.coin)} coin (you have ${fmt(s.player.coin)})` : 'free: all in your stock'}</span></button>`;
+          <b>${esc(name)}</b><span>${esc(d.info)}${d.pit ? ' · goes in the pit' : d.yard ? ' · goes in the yard' : ''}</span><span class="muted">${goodsList(d.cost)}</span><span class="${q.coin > s.player.coin ? 'bad' : q.coin ? 'warn' : 'good'}">${q.coin ? `costs ${fmt(q.coin)} coin (you have ${fmt(s.player.coin)})` : 'free: all in your stock'}</span></button>`;
       }).join('')}</div>
       <div class="row wrap"><button class="${tool.move ? 'on' : ''}" data-act="toolMove">Move</button><button class="${tool.remove ? 'on' : ''}" data-act="toolRemove">Remove</button>
       <button data-act="rotate">${TOUCH ? 'Rotate' : 'Rotate (R)'}</button><button data-act="toolNone">Done</button></div>
@@ -689,13 +691,16 @@ function interiorPanel(app) {
   }
   const found = app.selectedItemId && [biz.interior, biz.pit].filter(Boolean).flatMap((g) => g.items).find((i) => i.id === app.selectedItemId);
   const sel = found;
-  const rows = biz.pit
+  const rows = biz.pit && !biz.quarry
+    ? `<tr><td>Masons (banker benches in the yard ${biz.pit.w}×${biz.pit.h})</td><td class="num">${biz.workers} of ${G.workerSlots(biz)}</td></tr>
+      <tr><td>Saw pits (+${Math.round(G.MASON.sawpitBonus * 100)}% work each) · lifting frames</td><td class="num">${G.quarry.pitCount(biz, 'sawpit', G.MASON.maxSawpits)} · ${G.quarry.pitCount(biz, 'frame', G.MASON.maxFrames)}</td></tr>`
+    : biz.pit
     ? `<tr><td>Miners (pit ${biz.pit.w}×${biz.pit.h})</td><td class="num">${biz.workers} of ${G.workerSlots(biz)}</td></tr>
       <tr><td>Winches (+${Math.round(G.QUARRY.winchBonus * 100)}% each)</td><td class="num">${G.winchCount(biz)}</td></tr>`
     : `<tr><td>Worker places (stations)</td><td class="num">${biz.workers} of ${st.slots}</td></tr>`;
   const cust = G.hasShop(biz) ? `<tr><td>Customers a day (shop ${biz.interior.w}×${biz.interior.h})</td><td class="num">about ${fmt(G.customersExpected(biz))}</td></tr>` : '';
   const editing = tool.expand
-    ? `<p class="good">Edit mode: ${TOUCH ? 'tap' : 'click'} a blue strip on the ${biz.pit ? 'building or pit' : 'floor'} edge, or pick below. <button class="sm" data-act="toolNone">Done</button></p>`
+    ? `<p class="good">Edit mode: ${TOUCH ? 'tap' : 'click'} a blue strip on the ${biz.pit ? `shop or ${biz.quarry ? 'pit' : 'yard'}` : 'floor'} edge, or pick below. <button class="sm" data-act="toolNone">Done</button></p>`
     : '';
   return `<section class="card"><h2>${esc(biz.name)} <span class="tag">${esc(t.name)}</span></h2>
     ${own ? '' : '<p class="muted">Another owner runs this place. You can look around but not change anything.</p>'}

@@ -2,14 +2,14 @@
 // The UI only calls functions in this file and reads the state object.
 // The state is plain JSON, which is also the save file format.
 import {
-  TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS, LAYOUT,
+  TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, QUARRY_FLOOR_ORDER, PIT_ORDER, YARD_ORDER, EXPANSION, CUSTOMERS, LAYOUT,
   GOODS, GOOD_ORDER, CONFIG, RECIPES, QUARRY, CLAIMS, RANKS, MASON, goodName,
 } from './data.js';
 import { rngNext } from './rng.js';
 import { createMarket, updatePrices, marketBuy, marketSell, marketConsume, sellPrice, buyPrice } from './market.js';
 import { housing, updateRadius, canPlaceBuilding, validPlots } from './town.js';
 import { addCoin, getCoin, freeSpace, workerSlots, laborPool, storageUsed, storageCap } from './accounts.js';
-import { canPlaceItem, itemSize, interiorStats, gridFor, findItem, pitSlots, winchCount, pitCount, defaultPit, autoPlace, shopLayout, pickDoorY, doorCell } from './interior.js';
+import { canPlaceItem, itemSize, interiorStats, gridFor, findItem, pitSlots, winchCount, pitCount, defaultPit, defaultYard, autoPlace, shopLayout, pickDoorY, doorCell } from './interior.js';
 import {
   createBusiness, runProduction, autoBuyInputs, sellOutputs, canHire,
   npcPrepare, npcWeeklyReview, laborCapacity, planLabor, serveCustomers, hasShop, customersExpected,
@@ -24,7 +24,7 @@ import * as R from './ranks.js';
 import * as M from './mason.js';
 import { netWorth } from './ranks.js';
 
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 const START_LAYOUT = [
   { trade: 'lumber', type: 'lumbercamp', x: 10, y: 13 },
@@ -462,9 +462,11 @@ export function placeInteriorItem(state, bizId, type, x, y, rot = 0) {
   if (!b) return { ok: false, reason: 'Not your building' };
   if (!INTERIOR_ITEMS[type]) return { ok: false, reason: 'Unknown item' };
   const grid = gridFor(b, type);
-  if (!grid) return { ok: false, reason: 'That goes in a quarry pit' };
-  if (b.pit && type === 'station') return { ok: false, reason: 'Miners work in the pit. Make the pit bigger for more of them.' };
-  const caps = { winch: [QUARRY.maxWinches, 'winches'], sorter: [QUARRY.maxSorters, 'sorting tables'], pump: [QUARRY.water.maxPumps, 'pumps'] };
+  if (!grid) return { ok: false, reason: INTERIOR_ITEMS[type].yard ? "That goes in a mason's yard" : 'That goes in a quarry pit' };
+  if (b.pit && type === 'station') {
+    return { ok: false, reason: b.quarry ? 'Miners work in the pit. Make the pit bigger for more of them.' : 'Masons work at banker benches in the yard.' };
+  }
+  const caps = { winch: [QUARRY.maxWinches, 'winches'], sorter: [QUARRY.maxSorters, 'sorting tables'], pump: [QUARRY.water.maxPumps, 'pumps'], sawpit: [MASON.maxSawpits, 'saw pits'], frame: [MASON.maxFrames, 'lifting frames'] };
   if (caps[type] && grid.items.filter((i) => i.type === type).length >= caps[type][0]) {
     return { ok: false, reason: `${caps[type][0]} ${caps[type][1]} is the most that helps` };
   }
@@ -531,6 +533,7 @@ export function loadFromJson(json) {
   if (s && s.version === 8) migrateV8(s);
   if (s && s.version === 9) migrateV9(s);
   if (s && s.version === 10) migrateV10(s);
+  if (s && s.version === 11) migrateV11(s);
   if (s && s.version === SAVE_VERSION) { wholeCoins(s); repairStock(s); }
   if (!s || s.version !== SAVE_VERSION) throw new Error('This save is from a different version of the game');
   return s;
@@ -676,6 +679,18 @@ function migrateV10(s) {
   s.version = 11;
 }
 
+// Version 11 masons worked at stations in the shop. Now the shop sells and the crew works in a yard.
+function migrateV11(s) {
+  const next = () => s.nextId++;
+  for (const b of s.businesses) {
+    if (b.trade !== 'stoneworker' || b.pit) continue;
+    b.interior.items = b.interior.items.filter((it) => it.type !== 'station');
+    const [w, h] = TRADES.stoneworker.yard;
+    b.pit = defaultYard(w, h, b.workers, next);
+  }
+  s.version = 12;
+}
+
 // Move the shop door along the far left wall.
 export function moveDoor(state, bizId, y) {
   const b = ownBiz(state, bizId);
@@ -693,7 +708,7 @@ export {
   TRADES, TRADE_ORDER, BUILDING_TYPES, INTERIOR_ITEMS, INTERIOR_ORDER, GOODS, GOOD_ORDER, CONFIG, RECIPES, orderPayment,
   housing, laborPool, workerSlots, storageUsed, storageCap, interiorStats, itemSize, canPlaceItem,
   canPlaceBuilding, validPlots, builderProjects, activeOrders, getBuilding, laborCapacity, planLabor,
-  sellPrice, buyPrice, QUARRY, MASON, goodName, QUARRY_FLOOR_ORDER, PIT_ORDER, EXPANSION, CUSTOMERS,
+  sellPrice, buyPrice, QUARRY, MASON, goodName, QUARRY_FLOOR_ORDER, PIT_ORDER, YARD_ORDER, EXPANSION, CUSTOMERS,
   orderSpec, pendingExpansion, hasShop, customersExpected, pitSlots, winchCount, shopLayout, doorCell, LAYOUT, CLAIMS, RANKS,
 };
 export { netWorth };

@@ -20,6 +20,11 @@ export const ITEM_STYLE = {
   sorter: { color: '#8a6a45', h: 6 },
   shed: { color: '#6e5a44', h: 12 },
   pump: { color: '#5d6d7e', h: 10 },
+  // Mason's yard.
+  bench: { color: '#9a958c', h: 8 },
+  sawpit: { color: '#5e4630', h: 3 },
+  frame: { color: '#7a5230', h: 16 },
+  stack: { color: '#b3ada1', h: 9 },
 };
 
 // Small details on top of a piece of furniture.
@@ -35,6 +40,10 @@ export function decorate(ctx, type, top) {
   if (type === 'hearth') { ctx.fillStyle = '#e8692c'; ctx.fillRect(cx - 1, cy - 1, 3, 2); }
   if (type === 'sorter') { ctx.fillStyle = '#b9b3a6'; ctx.fillRect(cx - 4, cy - 1, 3, 2); ctx.fillStyle = '#e8e2d2'; ctx.fillRect(cx + 1, cy - 1, 3, 2); }
   if (type === 'shed') { ctx.fillStyle = '#4d4f57'; ctx.fillRect(cx - 5, cy - 2, 10, 3); }
+  if (type === 'bench') { ctx.fillStyle = '#d8d2c4'; ctx.fillRect(cx - 3, cy - 2, 5, 3); }
+  if (type === 'sawpit') { ctx.fillStyle = '#c9b48a'; ctx.fillRect(cx - 5, cy - 1, 10, 1); }
+  if (type === 'frame') { ctx.fillStyle = '#3b2a1a'; ctx.fillRect(cx, cy - 1, 1, 6); ctx.fillStyle = '#c9c4b8'; ctx.fillRect(cx - 1, cy + 5, 3, 2); }
+  if (type === 'stack') { ctx.fillStyle = '#d6d0c4'; ctx.fillRect(cx - 4, cy - 2, 3, 2); ctx.fillRect(cx + 1, cy - 2, 3, 2); ctx.fillRect(cx - 2, cy - 4, 4, 2); }
   if (type === 'pump') { ctx.fillStyle = '#2b2f36'; ctx.fillRect(cx - 1, cy - 6, 2, 6); ctx.fillStyle = '#4a90c8'; ctx.fillRect(cx + 1, cy - 1, 3, 2); }
 }
 
