@@ -105,8 +105,8 @@ export const INTERIOR_ITEMS = {
   // Go in a mason's work yard, not the shop.
   bench: { name: 'Banker bench', w: 2, h: 1, yard: true, slots: 2, cost: { plank: 4, block: 2 }, info: '+2 mason places' },
   sawpit: { name: 'Saw pit', w: 2, h: 1, yard: true, cost: { beam: 2, plank: 4 }, info: '+15% cutting work' },
-  frame: { name: 'Lifting frame', w: 1, h: 1, yard: true, cost: { beam: 3, plank: 2 }, info: 'fewer cracked cuts' },
-  stack: { name: 'Stone stack', w: 2, h: 1, yard: true, storage: 60, cost: { beam: 2, plank: 4 }, info: '+60 storage' },
+  frame: { name: 'Lifting frame', w: 1, h: 1, yard: true, cost: { beam: 3, plank: 2 }, info: 'fewer cracks at benches next to it' },
+  stack: { name: 'Stone stack', w: 2, h: 1, yard: true, storage: 60, cost: { beam: 2, plank: 4 }, info: '+60 storage, +10% work at benches next to it' },
 };
 export const INTERIOR_ORDER = ['station', 'chest', 'rack', 'shelf', 'counter', 'sign'];
 // A quarry's building has no work stations: the pit sets the crew size.
@@ -352,8 +352,10 @@ export const MASON = {
   rubble: { block: 1, goodblock: 2, fineblock: 3 }, // offcuts per good cut; a crack turns all the stone to this much rubble each
   sawpitBonus: 0.15, // extra cutting work per saw pit
   maxSawpits: 2,
-  frameCrack: 0.7, // each lifting frame multiplies the crack chance by this
-  maxFrames: 2,
+  // Yard layout: what stands right next to a bench (touching, diagonals count) helps the two masons there.
+  stackBonus: 0.1, // a stone stack next to a bench: stone close at hand, +10% work
+  frameCrack: 0.7, // a lifting frame next to a bench: stones lowered gently, fewer cracks
+  maxFrames: 99,
   // Chisels, mallets and saws. Condition wears with every cut; blunt tools work slower and crack more.
   tools: {
     wearPerCut: 0.6, // condition lost per cut (times the tier's wear)

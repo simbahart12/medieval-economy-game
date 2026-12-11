@@ -39,7 +39,7 @@ export function pickDoorY(grid) {
   return order.find((y) => !itemAt(grid, 0, y)) ?? mid;
 }
 
-function itemCells(it) {
+export function itemCells(it) {
   const [w, h] = itemSize(it.type, it.rot);
   const out = [];
   for (let x = it.x; x < it.x + w; x++) for (let y = it.y; y < it.y + h; y++) out.push({ x, y });

@@ -752,7 +752,7 @@ export {
 };
 export { netWorth };
 export const ranks = { name: R.rankName, progress: R.rankProgress, buyQuote: R.buyQuote, royalty: R.weeklyRoyalty, topOthers: R.topRankOthers, worth: R.rankWorth };
-export const mason = { tier: M.toolTier, wear: M.toolWear, mendQuote: M.mendQuote, benchQuote: M.benchUpgradeQuote, supplyPrice: M.supplyPrice, canFine: M.canCutFine, seatOf: M.seatOf, wage: M.masonWage, value: M.cutValue, capacity: M.masonCapacity, odds: M.yardOdds, labor: M.masonLabor, isMason: M.isMason };
+export const mason = { yard: M.yardLayout, tier: M.toolTier, wear: M.toolWear, mendQuote: M.mendQuote, benchQuote: M.benchUpgradeQuote, supplyPrice: M.supplyPrice, canFine: M.canCutFine, seatOf: M.seatOf, wage: M.masonWage, value: M.cutValue, capacity: M.masonCapacity, odds: M.yardOdds, labor: M.masonLabor, isMason: M.isMason };
 export const claims = { canBuy: C.canBuyClaim, at: C.claimAt, get: C.getClaim, pitCost: C.pitCost, stoneLeft: C.stoneLeft };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,

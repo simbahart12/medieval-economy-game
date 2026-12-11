@@ -800,3 +800,27 @@ test('benches upgrade, skilled masons cost more, and stone deliveries arrive wee
   assert.ok(G.masonSupply(s, b.id, 'goodstone', 0).ok);
   assert.equal(b.supply.goodstone, undefined);
 });
+
+test('yard layout: a stone stack next to a bench speeds it up, a frame next to it cuts cracks', () => {
+  const s = G.newGame({ trade: 'stoneworker', seed: 98 });
+  const b = mine(s);
+  s.player.coin = 3000;
+  const bench = b.pit.items.find((i) => i.type === 'bench');
+  const w = b.crew[0];
+  const work = G.mason.labor(b, w);
+  const crack = G.mason.odds(b, 'block').crack;
+  // Find spots touching the bench.
+  const spot = (type) => {
+    for (let y = 0; y < b.pit.h; y++) for (let x = 0; x < b.pit.w; x++) {
+      if (!G.canPlaceItem(b.pit, type, x, y, 0)) continue;
+      const touch = Math.abs(y - bench.y) <= 1 && x <= bench.x + 2 && x + G.INTERIOR_ITEMS[type].w >= bench.x;
+      if (touch) return [x, y];
+    }
+    return null;
+  };
+  assert.ok(G.placeInteriorItem(s, b.id, 'stack', ...spot('stack')).ok);
+  assert.ok(G.mason.yard(b)[0].stack);
+  assert.ok(G.mason.labor(b, w) > work);
+  assert.ok(G.placeInteriorItem(s, b.id, 'frame', ...spot('frame')).ok);
+  assert.ok(G.mason.odds(b, 'block').crack < crack);
+});

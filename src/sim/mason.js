@@ -5,7 +5,7 @@ import { MASON, QUARRY, TRADES, RECIPES, GOODS, goodName } from './data.js';
 import { buyPrice, sellPrice } from './market.js';
 import { rngNext, round1, clamp } from './rng.js';
 import { freeSpace, addCoin, getCoin } from './accounts.js';
-import { pitCount } from './interior.js';
+import { pitCount, itemCells } from './interior.js';
 import { newMiner, levelInfo, moraleMult, moraleTarget, crewLeaves, isRestDay, seasonOf } from './quarry.js';
 
 const DOWN = { fineblock: 'goodblock', goodblock: 'block' };
@@ -66,17 +66,26 @@ export function buyMasonTools(state, biz, tier) {
 
 // ---------- Benches ----------
 
-// Seats at the benches, best first: the most skilled masons get the best benches.
-function seats(biz) {
-  const benches = (biz.pit ? biz.pit.items : []).filter((i) => i.type === 'bench').map((i) => i.tier || 0).sort((a, b) => b - a);
-  return benches.flatMap((t) => [t, t]);
+// Yard layout: each bench, its tier, and what stands next to it.
+export function yardLayout(biz) {
+  const items = biz.pit ? biz.pit.items : [];
+  const near = (a, b) => itemCells(a).some((p) => itemCells(b).some((q) => Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)) <= 1));
+  return items.filter((i) => i.type === 'bench').map((b) => {
+    const tier = MASON.benchTiers[b.tier || 0];
+    const stack = items.some((i) => i.type === 'stack' && near(b, i));
+    const frame = items.some((i) => i.type === 'frame' && near(b, i));
+    return { id: b.id, tier: b.tier || 0, stack, frame, speed: (1 + tier.speed) * (stack ? 1 + MASON.stackBonus : 1), crack: tier.crack * (frame ? MASON.frameCrack : 1) };
+  });
 }
 
+const NO_SEAT = { speed: 1, crack: 1 };
+
+// The most skilled masons take the best seats.
 export function seatOf(biz) {
-  const s = seats(biz);
+  const s = yardLayout(biz).sort((a, b) => b.speed - a.speed || a.crack - b.crack).flatMap((b) => [b, b]);
   const order = [...biz.crew].sort((a, b) => b.xp - a.xp);
   const map = new Map();
-  order.forEach((w, i) => map.set(w.id, s[i] ?? 0));
+  order.forEach((w, i) => map.set(w.id, s[i] || NO_SEAT));
   return map;
 }
 
@@ -153,9 +162,9 @@ export function masonWeekly(state, biz) {
 // One mason's work for a day.
 export function masonLabor(biz, w, seat = null) {
   if (w.hurt) return 0;
-  const tier = seat ?? seatOf(biz).get(w.id) ?? 0;
+  const st = seat || seatOf(biz).get(w.id) || NO_SEAT;
   return TRADES[biz.trade].laborPerWorker * levelInfo(w).speed * moraleMult(w.morale) * yardSpeed(biz)
-    * toolTier(biz).speed * toolWear(biz).speed * (1 + MASON.benchTiers[tier].speed);
+    * toolTier(biz).speed * toolWear(biz).speed * st.speed;
 }
 
 // Saw pits in the yard speed up all cutting.
@@ -174,8 +183,8 @@ export function cutOdds(w, recipe, biz = null) {
   let crack = lv.crack * MASON.crackGrade[recipe];
   let fine = true;
   if (biz) {
-    const seat = biz.crew ? seatOf(biz).get(w.id) ?? 0 : 0;
-    crack *= Math.pow(MASON.frameCrack, pitCount(biz, 'frame', MASON.maxFrames)) * MASON.benchTiers[seat].crack;
+    const seat = (biz.crew && seatOf(biz).get(w.id)) || NO_SEAT;
+    crack *= seat.crack;
     if (biz.tools) { crack *= toolTier(biz).crack * toolWear(biz).crack; fine = toolTier(biz).fine || biz.owner !== 'player'; }
   }
   return {

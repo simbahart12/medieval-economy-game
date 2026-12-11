@@ -712,6 +712,15 @@ function expandCard(app, biz) {
 }
 
 // What the layout is doing, with tips on what to fix.
+// The mason's yard: what each bench has next to it.
+function yardCard(app, biz) {
+  const Y = G.mason.yard(biz);
+  if (!Y.length) return '<h3>Yard layout</h3><p class="warn">No banker benches: your masons have nowhere to work. Place one in the yard.</p>';
+  const rows = Y.map((b, i) => `<li class="${b.stack && b.frame ? 'good' : 'warn'}">${esc(G.MASON.benchTiers[b.tier].name)} ${i + 1}: ${b.stack ? '✓ stone stack next to it' : '○ no stone stack next to it'}, ${b.frame ? '✓ lifting frame' : '○ no lifting frame'}</li>`).join('');
+  return `<h3>Yard layout</h3><ul class="tips">${rows}</ul>
+    ${help(`What stands right next to a bench (diagonals count) helps the two masons working there. A stone stack next to it saves carrying: +${Math.round(G.MASON.stackBonus * 100)}% work. A lifting frame next to it lowers stones gently: ${Math.round((1 - G.MASON.frameCrack) * 100)}% fewer cracks. One stack or frame can serve several benches. Your best masons take the best benches.`)}`;
+}
+
 function layoutCard(app, biz, L) {
   const own = biz.owner === 'player';
   const tips = [];
@@ -789,6 +798,7 @@ function interiorPanel(app) {
     <table class="ledger">${rows}
     <tr><td>Storage</td><td class="num">${G.storageUsed(biz)} / ${G.storageCap(biz)}</td></tr>
     <tr><td>Layout appeal (market price bonus)</td><td class="num">${L.appeal} (+${Math.min(L.appeal, CONFIG.maxAppealBonus)}%)</td></tr>${cust}</table>
+    ${biz.pit && !biz.quarry ? yardCard(app, biz) : ''}
     ${layoutCard(app, biz, L)}
     ${sel && sel.type === 'bench' && own ? benchUpgrade(app, biz, sel) : ''}
     ${sel ? `<p>Selected: <b>${esc(sel.type === 'bench' ? G.MASON.benchTiers[sel.tier || 0].name : sel.type === 'station' ? t.stationName : INTERIOR_ITEMS[sel.type].name)}</b>, ${esc(INTERIOR_ITEMS[sel.type].info)}.${L.items[sel.id] ? ` Here it gives <b>${L.items[sel.id].value}</b> appeal: ${esc(L.items[sel.id].why)}.` : ''}</p>` : ''}
