@@ -10,10 +10,10 @@ export const GOODS = {
   goodstone: { name: 'Stone (Good)', short: 'Stone (Good)', resource: 'Stone', quality: 'Good', base: 7, target: 20, shopOnly: true },
   finestone: { name: 'Stone (Fine)', short: 'Stone (Fine)', resource: 'Stone', quality: 'Fine', base: 18, target: 8, shopOnly: true },
   log: { name: 'Logs', short: 'Logs', base: 4, target: 60 },
-  block: { name: 'Block (Rough)', short: 'Block (Rough)', resource: 'Block', quality: 'Rough', base: 10, target: 40 },
+  block: { name: 'Block (Rough)', short: 'Block (Rough)', resource: 'Block', quality: 'Rough', base: 14, target: 40 },
   // Better blocks are cut from better stone; like better stone, they sell at the mason's shop.
-  goodblock: { name: 'Block (Good)', short: 'Block (Good)', resource: 'Block', quality: 'Good', base: 24, target: 15, shopOnly: true },
-  fineblock: { name: 'Block (Fine)', short: 'Block (Fine)', resource: 'Block', quality: 'Fine', base: 55, target: 6, shopOnly: true },
+  goodblock: { name: 'Block (Good)', short: 'Block (Good)', resource: 'Block', quality: 'Good', base: 32, target: 15, shopOnly: true },
+  fineblock: { name: 'Block (Fine)', short: 'Block (Fine)', resource: 'Block', quality: 'Fine', base: 70, target: 6, shopOnly: true },
   // Offcuts and cracked stone. Not graded: better stone just leaves more of it.
   rubble: { name: 'Rubble', short: 'Rubble', base: 2, target: 80 },
   plank: { name: 'Planks', short: 'Planks', base: 5, target: 80 },
