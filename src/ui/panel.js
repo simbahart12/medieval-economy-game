@@ -295,12 +295,23 @@ function masonPlan(app, biz) {
     const odds = [`${pct(o.crack)} crack`];
     if (o.down) odds.push(`${pct(o.down)} a grade lower`);
     if (o.up) odds.push(`${pct(o.up)} Fine`);
-    return `<tr><td>${esc(rec.name)}<div class="muted">${goodsList(rec.inputs)} · ${rec.labor} work · ${G.MASON.rubble[r]} rubble · ${odds.join(', ')}</div></td>
+    const v = G.mason.value(app.state, biz, r);
+    const inG = Object.keys(rec.inputs)[0];
+    const have = (biz.stock[inG] || 0) + (GOODS[inG].shopOnly ? Math.floor(app.state.market.goods[inG].stock) : 0);
+    const short = GOODS[inG].shopOnly && !have ? ` <span class="warn">· no ${esc(goodName(inG))} for sale in town</span>` : '';
+    return `<tr><td>${esc(rec.name)} <span class="${v.profit > 0 ? 'good' : 'bad'}">${v.profit >= 0 ? '+' : ''}${fmt(Math.round(v.profit))} a cut</span>
+      <div class="muted">${goodsList(rec.inputs)} (${fmt(v.cost)}) → about ${fmt(Math.round(v.value))} in sales · ${rec.labor} work · ${odds.join(', ')}${short}</div></td>
       <td class="num"><button class="sm" data-act="plan" data-r="${r}" data-d="-1">−</button> <b>${biz.plan[r] || 0}</b> <button class="sm" data-act="plan" data-r="${r}" data-d="1">+</button></td></tr>`;
   }).join('');
   const rep = biz.lastReport;
   const made = goodsList(rep.made);
-  return `<p>Work <b>${G.planLabor(biz)}</b> of ${G.laborCapacity(biz)} a day${G.quarry.isRestDay(app.state, biz) ? ' (rest day today)' : ''}.</p>
+  let gross = 0;
+  for (const r of t.recipes) gross += (biz.plan[r] || 0) * G.mason.value(app.state, biz, r).profit;
+  const wages = G.quarry.dailyWage(biz);
+  const roy = G.ranks.royalty(biz, app.state) / CONFIG.daysPerWeek;
+  const net = Math.round(gross - wages - roy);
+  const est = `<div class="estimate"><b>This plan, a day:</b> cuts +${fmt(Math.round(gross))}, wages −${fmt(wages)}, royalty −${fmt(Math.round(roy))} = <b class="${net >= 0 ? 'good' : 'bad'}">${net >= 0 ? '+' : ''}${fmt(net)}</b> <span class="muted">at today's prices</span></div>`;
+  return `${est}<p>Work <b>${G.planLabor(biz)}</b> of ${G.laborCapacity(biz)} a day${G.quarry.isRestDay(app.state, biz) ? ' (rest day today)' : ''}.</p>
     <table class="plan">${rows}</table>
     <p><b>Yesterday:</b> ${made ? `made ${made}` : 'made nothing'}.</p>
     <p class="muted">Block (Rough) sells at the market. Block (Good) and Block (Fine) sell to customers at your shop. Rubble sells at the market.</p>
@@ -544,14 +555,31 @@ function boardCard(app) {
   return `<section class="card"><h2>Market board</h2>${notes.length ? `<ul class="notes">${notes.map((n) => `<li class="${n.pct > 0 ? 'up' : 'down'}"><span class="muted">Day ${n.day}</span> ${esc(n.text)}</li>`).join('')}</ul>` : '<p class="muted">Prices are steady.</p>'}</section>`;
 }
 
+// Where the money comes from and goes: yesterday, and the last 7 days (wages and the royalty fall weekly).
 function ledgerCard(app) {
   const mine = G.playerBusinesses(app.state);
-  const lines = [];
-  for (const b of mine) for (const l of b.ledger.last) lines.push({ ...l, who: mine.length > 1 ? TRADES[b.trade].site : '' });
-  const total = lines.reduce((a, l) => a + l.amount, 0);
-  if (!lines.length) return '<section class="card"><h2>Yesterday\'s ledger</h2><p class="muted">No money moved yesterday.</p></section>';
-  return `<section class="card"><h2>Yesterday's ledger</h2><table class="ledger">${lines.map((l) => `<tr><td>${esc(l.label)}${l.who ? ` <span class="muted">${esc(l.who)}</span>` : ''}</td><td class="num ${l.amount < 0 ? 'bad' : 'good'}">${l.amount > 0 ? '+' : ''}${fmt(l.amount)}</td></tr>`).join('')}
-    <tr class="total"><td>Total</td><td class="num ${total < 0 ? 'bad' : 'good'}">${total > 0 ? '+' : ''}${fmt(total)}</td></tr></table></section>`;
+  const rows = new Map();
+  const add = (b, l, col) => {
+    const who = mine.length > 1 ? TRADES[b.trade].site : '';
+    const key = `${l.label}|${who}`;
+    if (!rows.has(key)) rows.set(key, { label: l.label, who, day: 0, week: 0 });
+    rows.get(key)[col] += l.amount;
+  };
+  for (const b of mine) {
+    for (const l of b.ledger.last) add(b, l, 'day');
+    for (const d of b.ledger.days || [b.ledger.last]) for (const l of d) add(b, l, 'week');
+  }
+  const list = [...rows.values()].sort((a, b) => b.week - a.week);
+  if (!list.length) return '<section class="card"><h2>Money</h2><p class="muted">No money has moved yet. End a day to see what you earn and spend.</p></section>';
+  const n = (v) => `<td class="num ${v < 0 ? 'bad' : v > 0 ? 'good' : 'muted'}">${v > 0 ? '+' : ''}${v ? fmt(v) : '·'}</td>`;
+  const day = list.reduce((a, l) => a + l.day, 0);
+  const week = list.reduce((a, l) => a + l.week, 0);
+  const days = Math.max(1, ...mine.map((b) => (b.ledger.days || [b.ledger.last]).length));
+  return `<section class="card"><h2>Money</h2><table class="ledger">
+    <tr class="muted"><td></td><td class="num">Yesterday</td><td class="num">Last ${days} day${days === 1 ? '' : 's'}</td></tr>
+    ${list.map((l) => `<tr><td>${esc(l.label)}${l.who ? ` <span class="muted">${esc(l.who)}</span>` : ''}</td>${n(l.day)}${n(l.week)}</tr>`).join('')}
+    <tr class="total"><td>Profit</td>${n(day)}${n(week)}</tr></table>
+    ${help('Wages and the lord\'s royalty are paid at the end of each week, so the last-7-days column shows your real profit better than yesterday.')}</section>`;
 }
 
 function townCard(app) {

@@ -115,6 +115,7 @@ export function endDay(state) {
   for (const b of businesses) {
     if (TRADES[b.trade].kind === 'build') runBuilder(state, b);
     else runProduction(state, b);
+    if (b.report.broke) b.report.note = b.report.broke;
   }
   // 4. Contract deliveries (player quarry), then selling.
   const quarry = playerBusinesses(state).find((b) => TRADES[b.trade].quarry);
@@ -143,6 +144,7 @@ export function endDay(state) {
   // 8. Wrap up the day.
   for (const b of businesses) {
     b.ledger.last = b.ledger.current;
+    b.ledger.days = [b.ledger.current, ...(b.ledger.days || [])].slice(0, CONFIG.daysPerWeek);
     b.ledger.current = [];
     b.lastReport = b.report;
   }
@@ -713,7 +715,7 @@ export {
 };
 export { netWorth };
 export const ranks = { name: R.rankName, progress: R.rankProgress, buyQuote: R.buyQuote, royalty: R.weeklyRoyalty, topOthers: R.topRankOthers, worth: R.rankWorth };
-export const mason = { capacity: M.masonCapacity, odds: M.yardOdds, labor: M.masonLabor, isMason: M.isMason };
+export const mason = { value: M.cutValue, capacity: M.masonCapacity, odds: M.yardOdds, labor: M.masonLabor, isMason: M.isMason };
 export const claims = { canBuy: C.canBuyClaim, at: C.claimAt, get: C.getClaim, pitCost: C.pitCost, stoneLeft: C.stoneLeft };
 export const quarry = {
   forecast: Q.quarryForecast, faceInfo: Q.faceInfo, levelInfo: Q.levelInfo, moraleWord: Q.moraleWord,

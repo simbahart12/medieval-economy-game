@@ -136,7 +136,13 @@ export function runProduction(state, biz) {
 
 export function autoBuyInputs(state, biz) {
   const need = planInputNeeds(biz);
-  for (const [g, q] of Object.entries(need)) marketBuy(state, biz, g, q);
+  for (const [g, q] of Object.entries(need)) {
+    const got = marketBuy(state, biz, g, q);
+    // Say why the crew may sit idle: no coin is the usual reason.
+    if (got < q && getCoin(state, biz) < buyPrice(state, g) && biz.owner === 'player') {
+      biz.report.broke = `No coin to buy ${goodName(g)}, so the crew could not work. Wages are still owed.`;
+    }
+  }
 }
 
 export function sellOutputs(state, biz) {

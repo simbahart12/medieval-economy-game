@@ -1,7 +1,8 @@
 // The mason yard: a crew of masons cuts stone into graded blocks.
 // Skill decides how fast they work, how often a cut cracks into rubble, and whether
 // a Good or Fine cut comes out a grade off. Pure rules on the state object.
-import { MASON, QUARRY, TRADES, RECIPES, goodName } from './data.js';
+import { MASON, QUARRY, TRADES, RECIPES, GOODS, goodName } from './data.js';
+import { buyPrice, sellPrice } from './market.js';
 import { rngNext, round1, clamp } from './rng.js';
 import { freeSpace } from './accounts.js';
 import { pitCount } from './interior.js';
@@ -53,6 +54,24 @@ export function cutOdds(w, recipe, biz = null) {
 export function yardOdds(biz, recipe) {
   const w = bestMason(biz);
   return w ? cutOdds(w, recipe, biz) : { crack: 0, down: 0, up: 0 };
+}
+
+// What one cut is worth today, on average: the stone it uses at today's price, against
+// what the block (or, if it cracks, the rubble) fetches. Shop goods sell at full price to customers.
+export function cutValue(state, biz, recipe) {
+  const rec = RECIPES[recipe];
+  const o = yardOdds(biz, recipe);
+  const worth = (g) => (GOODS[g].shopOnly ? buyPrice(state, g) : sellPrice(state, g, biz));
+  let cost = 0;
+  let inQty = 0;
+  for (const [g, q] of Object.entries(rec.inputs)) { cost += q * buyPrice(state, g); inQty += q; }
+  const out = Object.keys(rec.outputs)[0];
+  const ok = 1 - o.crack;
+  let value = ok * (1 - o.down - o.up) * worth(out);
+  if (o.down) value += ok * o.down * worth(DOWN[out]);
+  if (o.up) value += ok * o.up * worth('fineblock');
+  value += (ok * MASON.rubble[recipe] + o.crack * inQty * MASON.rubble[recipe]) * worth('rubble');
+  return { cost, value, profit: value - cost };
 }
 
 function bestMason(biz) {
@@ -122,6 +141,7 @@ export function runMason(state, biz, note) {
     if (rep.cracked) bits.push(`${rep.cracked} cut${rep.cracked === 1 ? '' : 's'} cracked into rubble`);
     if (rep.botched) bits.push(`${rep.botched} came out a grade lower`);
     if (rep.better) bits.push(`${rep.better} came out Fine`);
+    if (rep.broke) rep.note = rep.broke;
     if (bits.length && !rep.note) rep.note = `${bits.join(', ')}.`.replace(/^./, (c) => c.toUpperCase());
   }
   // Morale drifts toward what the pay and conditions deserve.
